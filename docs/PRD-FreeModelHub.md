@@ -3,7 +3,7 @@
 # FreeModelHub 产品需求文档（PRD v1.1 · Implementation Status）
 
 > **文档定位**：研发、设计、测试与业务共同使用的验收基线。继承《产品方案-FreeModelHub-AI产品方案.md》（Blueprint）与《产品需求优先级与组合决策.md》（`PR-01~32`），**不推翻 D-01\~****D-10 已确认决策**。
-> **当前阶段**：P0 代码已闭环，P1 核心项已落地；待真实 OmniRoute 环境实测；详见 §2.1 实现状态。
+> **当前阶段**：PR-01~32 全量 32 项需求代码闭环；仅 2 项 P0（PR-05/07）待真实 OmniRoute 环境实测；详见 §2.1 实现状态。
 > **编号沿用**：`FR-01~24`、`NFR-01~11`、`EX-01~42`、`PR-01~32`、`R-01~10` 与总纲一致。
 > **编写时间**：2026-12-30 · **更新时间**：2026-12-31（v1.1 标注实现状态）
 
@@ -57,7 +57,7 @@
 
 > 基于 Go 代码 `freeroute-hub` 实际交付标注。✅=代码已实现并通过测试；🟡=代码已实现但需真实环境实测；❌=未实现。
 
-#### P0（PR-01~10）— 代码已闭环
+#### P0（PR-01~10）— 代码闭环，2 项待真实环境实测
 
 | PR | 名称 | 状态 | 证据 |
 | --- | --- | --- | --- |
@@ -65,9 +65,9 @@
 | PR-02 | 免费模型发现与端点接入 | ✅ | `POST /api/catalog/sync`（回退 `FR_CATALOG_URL`）+ `POST /api/endpoints`；tos:avoid/region 过滤 |
 | PR-03 | combo 自定义调用顺序 | ✅ | `POST /api/combos` + 快照/版本冲突/回滚；二次确认 |
 | PR-04 | 首字节前主动切换与上下文接力 | ✅ | Router 16 因子评分 + `FallbackAttempts` 边界（默认 5 跳）+ `context-relay` 摘要 |
-| PR-05 | WorkBuddy 双指向自检 | 🟡 | `POST /api/onboarding/workbuddy-check` 已实现；`x-session-id` 透传需真实 WorkBuddy 验证 |
+| **PR-05** | WorkBuddy 双指向自检 | 🟡 **待实测** | `POST /api/onboarding/workbuddy-check` 已实现；**需在真实 WorkBuddy 客户端验证 `x-session-id` 是否被识别为 sessionKey** |
 | PR-06 | 首次运行体检包 | ✅ | `doctor --output json` + 四项必测（①429切换 ②首字节后中断 ③压缩长对话 ④compat+余额对账） |
-| PR-07 | 配置片段生成器 | 🟡 | `POST /api/snippets/generate` 已实现；dsh 4 项 compat + reasoningEfforts 已生成 |
+| **PR-07** | 配置片段生成器 | 🟡 **待实测** | `POST /api/snippets/generate` 已实现；dsh 4 项 compat + reasoningEfforts 已生成；**需逐端实测 5 类客户端是否正确消费 compat 开关** |
 | PR-08 | 切换解释最小视图与归因 | ✅ | `GET /api/traces` + `GET /api/usage`；X-OmniRoute-Model/Provider 归因 + 池去重 |
 | PR-09 | 余额对账与硬隔离 | ✅ | `POST /api/reconcile`；扣费即隔离；恢复需重过对账 |
 | PR-10 | 实测基线采集 | ✅ | `baseline` CLI；所有未核实项标「待验证」 |
