@@ -8,7 +8,7 @@
 
 **仓库名**：`freeroute-hub` ｜ **产品展示名**：FreeRoute Hub ｜ **基座**：[cheaper-inference/OmniRoute](https://github.com/cheaper-inference/OmniRoute)（MIT）
 
-> 本文件是 `freeroute-hub` 仓库根 `README.md` 的草稿。当前处于**产品设计与规格冻结、待 P0 实测**阶段，尚未生成或运行自研代码，不宣称编译或测试通过；上方徽章为静态说明徽章，不代表 CI 状态。
+> 当前状态：**P0（PR-01~10）Go 控制面已实现并通过单元/HTTP 集成测试**；真实 OmniRoute 与国内厂商免费额度实测仍待按下方 P0 清单执行，未实测的厂商 ToS 一律标注「待验证」。上方徽章为静态说明徽章，不代表 CI 状态。
 
 ---
 
@@ -68,6 +68,56 @@ flowchart LR
 5. 运行 P0 四项必测：制造 429 看是否提前切换、首字节中断看上下文承接、压缩档位看工具/JSON 格式漂移、双协议 compat 开关。
 
 > 完整命令、环境变量与字段规格见 [《免费模型网关技术方案-OmniRoute版.md》](docs/免费模型网关技术方案-OmniRoute版.md) 与 [《PRD-FreeModelHub.md》](docs/PRD-FreeModelHub.md)。
+
+---
+
+## P0 可执行实现（Go 控制面）
+
+本仓库已落地 Go 单二进制自研薄层（纯标准库、零外部依赖），承担配置/状态机/顺序路由/归因/体检/片段/对账/基线，不 fork 上游 OmniRoute。两种运行模式：
+
+- `FR_MODE=sandbox`（默认）：内置确定性模拟上游，零 Key 跑通 PR-01~10 全部闭环与 P0 四项必测，适合本地验收与回归测试。
+- `FR_MODE=omniroute`：接入真实 OmniRoute 实例（`/v1/models`、`/api/health`、`/v1/chat/completions`、余额接口），启动即校验 `FR_PROXY_KEY`、`FR_ADMIN_TOKEN`（NFR-07）。
+
+```bash
+make build          # 生成 bin/freeroute-hub
+make test           # go test ./... -count=1（含 -race 验证）
+make vet
+make run            # 启动控制面 + /v1 四协议兼容网关 + 内嵌 Web UI (http://127.0.0.1:20129)
+./bin/freeroute-hub doctor --output json   # EX-27 五项体检，含 P0 四项必测
+./bin/freeroute-hub baseline               # PR-10 实测基线表
+./bin/freeroute-hub snippet --client dsh --combo workbuddy
+```
+
+**代码结构与扩展点**
+
+| 目录 | 职责 | 扩展方式 |
+| --- | --- | --- |
+| `cmd/freeroute-hub` | CLI（`serve` / `doctor` / `baseline` / `snippet` / `probe`） | 新增子命令 |
+| `internal/config` | 环境变量加载与启动即校验（缺凭据直接失败并指明键名） | 增加配置项与校验 |
+| `internal/apix` | 统一 `{ok,data}` / `{ok,error.code,message}`、稳定错误码、500 不回堆栈 | 追加受控错误码 |
+| `internal/domain` | 实体、状态机、R-01~R-10 业务规则、池去重、sessionKey 兜底 | 纯领域逻辑扩展 |
+| `internal/store` | `Store` 接口 + 并发安全 `MemoryStore` | 替换为 SQLite/Postgres 实现（无需改 service） |
+| `internal/provider` | `Adapter` 接口 + `OmniRouteAdapter` / `SandboxAdapter` | 新增厂商/网关适配器 |
+| `internal/router` | 有序 combo、余量预警降权、首字节前 failover、context-relay 交接、实际应答归因 | 策略/评分扩展 |
+| `internal/service` | PR-01~10 用例编排、权限、体检、片段、对账、基线、审计与告警 | 按 PR 编号新增服务 |
+| `internal/httpapi` | 控制面 `/api/*` + `/v1/*` + `embed` Web UI（对齐 7 界面原型） | 新增路由与静态资源 |
+
+**PR-01~10 实现映射**
+
+| PR | 实现入口 | 关键验收 |
+| --- | --- | --- |
+| PR-01 | `POST /api/instances`、`POST /api/instances/{id}/probe` | 代理/管理双状态独立展示、8s 超时、版本锁定、未双通阻断写 |
+| PR-02 | `POST /api/catalog/sync`、`POST /api/endpoints` | `tos: avoid` 与海外端点过滤、去重、余额对账后才入链 |
+| PR-03 | `POST /api/combos`、`POST /api/combos/{name}/rollback`、`POST /api/combos/{name}/freeze` | 能力/上下文/ToS/隔离校验、ConfigSnapshot、幂等键、版本冲突、冻结禁改 |
+| PR-04 | `POST /v1/chat/completions`（及 `/v1/responses`、`/v1/messages`） | 首字节前 429/5xx 切换、余量预警降权、交接摘要截断计数、`stream_error` 如实记录 |
+| PR-05 | `POST /api/onboarding/workbuddy-check` | 主/辅模型双指向，缺辅助模型判「待修复」 |
+| PR-06 | `POST /api/doctor/run`、`freeroute-hub doctor --output json` | 5 项红黄绿检查 + 修复命令 + 0 扣费红线 |
+| PR-07 | `POST /api/snippets/generate` | dsh 四项 compat + `reasoningEfforts`、默认脱敏、Viewer 禁明文 |
+| PR-08 | `GET /api/usage`、`GET /api/traces` | 按 `X-OmniRoute-Model` 归因、多跳只计 1 次、池去重 |
+| PR-09 | `POST /api/reconcile`、`POST /api/isolations/{id}/restore` | 扣费即自动隔离+告警，恢复仅 Admin 且需重过对账 |
+| PR-10 | `GET /api/baseline`、`freeroute-hub baseline` | 样本不足与未核 ToS 显式标注「待验证」 |
+
+**已验证与未验证边界（诚实口径）**：`go test ./...`、`go test -race ./...`、`go vet ./...` 与 `curl` 本地闭环均通过；真实 OmniRoute 版本、国内厂商可用性与 ToS、WorkBuddy `x-session-id` 透传、dsh `x-deepseek-harness-session-id` 映射仍为待 P0 实测项，不因本地模拟通过而宣称真实环境通过。
 
 ## 文档导航与命名对齐
 

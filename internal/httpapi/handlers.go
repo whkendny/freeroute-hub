@@ -1,0 +1,527 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+
+	"freeroute-hub/internal/apix"
+	"freeroute-hub/internal/domain"
+	"freeroute-hub/internal/provider"
+	"freeroute-hub/internal/router"
+	"freeroute-hub/internal/service"
+)
+
+func writeData(w http.ResponseWriter, status int, data any) { apix.WriteJSON(w, status, data) }
+
+func writeOpenAIError(w http.ResponseWriter, status int, code, message string) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"error": map[string]string{"message": message, "type": "freeroute_error", "code": code},
+	})
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	writeData(w, http.StatusOK, map[string]any{
+		"status": "ok", "version": AppVersion, "mode": s.Cfg.Mode,
+		"authMode": s.Cfg.AuthMode, "time": time.Now().UTC(),
+	})
+}
+
+func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
+	ids := make([]string, 0)
+	for id := range s.Service.Store.Instances() {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	instances := make([]domain.Instance, 0, len(ids))
+	for _, id := range ids {
+		instances = append(instances, s.Service.Store.Instances()[id])
+	}
+	usage := s.Service.UsageView()
+	activeIsolations := 0
+	for _, iso := range s.Service.Store.Isolations() {
+		if iso.Active {
+			activeIsolations++
+		}
+	}
+	writeData(w, http.StatusOK, map[string]any{
+		"instances": instances, "usage": usage, "activeIsolations": activeIsolations,
+		"reports": len(s.Service.Store.DoctorReports()), "mode": s.Cfg.Mode,
+		"quickLinks": []string{"doctor", "combos", "connect", "timeline", "usage", "governance"},
+	})
+}
+
+func (s *Server) handleListInstances(w http.ResponseWriter, r *http.Request) {
+	m := s.Service.Store.Instances()
+	ids := make([]string, 0, len(m))
+	for id := range m {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	out := make([]domain.Instance, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, m[id])
+	}
+	writeData(w, http.StatusOK, out)
+}
+
+func (s *Server) handleCreateInstance(w http.ResponseWriter, r *http.Request) {
+	var in service.CreateInstanceInput
+	if err := apix.DecodeJSON(r, &in); err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	out, err := s.Service.CreateInstance(role(r), in)
+	if err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	writeData(w, http.StatusCreated, out)
+}
+
+func (s *Server) handleProbeInstance(w http.ResponseWriter, r *http.Request) {
+	out, err := s.Service.ProbeInstance(r.Context(), r.PathValue("id"))
+	if err != nil {
+		// Partial success (proxy online / admin unauthorized) is reported with data + errorCode.
+		if out.ErrorCode == apix.AdminAuthRequired {
+			writeData(w, http.StatusOK, out)
+			return
+		}
+		apix.WriteError(w, err)
+		return
+	}
+	writeData(w, http.StatusOK, out)
+}
+
+func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request) {
+	m := s.Service.Store.Endpoints()
+	ids := make([]string, 0, len(m))
+	for id := range m {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	out := make([]domain.ModelEndpoint, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, m[id])
+	}
+	writeData(w, http.StatusOK, map[string]any{
+		"endpoints": out, "pools": domain.DedupPools(s.Service.Store.Pools()),
+		"isolations": s.Service.Store.Isolations(), "alerts": s.Service.Alerts(),
+	})
+}
+
+func (s *Server) handleSyncCatalog(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		InstanceID string `json:"instanceId"`
+		BaseURL    string `json:"baseUrl"`
+		Key        string `json:"key"`
+	}
+	if err := apix.DecodeJSON(r, &in); err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	out, err := s.Service.SyncCatalog(r.Context(), role(r), in.InstanceID, in.BaseURL, in.Key)
+	if err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	writeData(w, http.StatusOK, out)
+}
+
+func (s *Server) handleAddEndpoint(w http.ResponseWriter, r *http.Request) {
+	var in service.AddEndpointInput
+	if err := apix.DecodeJSON(r, &in); err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	out, err := s.Service.AddCustomEndpoint(r.Context(), role(r), "", in)
+	if err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	writeData(w, http.StatusOK, out)
+}
+
+func (s *Server) handleListCombos(w http.ResponseWriter, r *http.Request) {
+	m := s.Service.Store.Combos()
+	names := make([]string, 0, len(m))
+	for name := range m {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	out := make([]domain.Combo, 0, len(names))
+	for _, name := range names {
+		out = append(out, m[name])
+	}
+	writeData(w, http.StatusOK, map[string]any{
+		"combos": out, "snapshots": s.Service.Store.Snapshots(""),
+	})
+}
+
+func (s *Server) handleSaveCombo(w http.ResponseWriter, r *http.Request) {
+	var in service.SaveComboInput
+	if err := apix.DecodeJSON(r, &in); err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	out, err := s.Service.SaveCombo(role(r), in)
+	if err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	writeData(w, http.StatusOK, out)
+}
+
+func (s *Server) handleRollbackCombo(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		SnapshotID string `json:"snapshotId"`
+		InstanceID string `json:"instanceId,omitempty"`
+	}
+	if err := apix.DecodeJSON(r, &in); err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	out, err := s.Service.RollbackCombo(role(r), service.RollbackComboInput{
+		Name: r.PathValue("name"), SnapshotID: in.SnapshotID, InstanceID: in.InstanceID,
+	})
+	if err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	writeData(w, http.StatusOK, out)
+}
+
+func (s *Server) handleFreezeCombo(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Frozen     bool   `json:"frozen"`
+		InstanceID string `json:"instanceId,omitempty"`
+	}
+	if err := apix.DecodeJSON(r, &in); err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	out, err := s.Service.SetComboFreeze(role(r), r.PathValue("name"), in.Frozen, in.InstanceID)
+	if err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	writeData(w, http.StatusOK, out)
+}
+
+func (s *Server) handleTraces(w http.ResponseWriter, r *http.Request) {
+	writeData(w, http.StatusOK, s.Service.TraceView(100))
+}
+
+func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
+	writeData(w, http.StatusOK, s.Service.UsageView())
+}
+
+func (s *Server) handleWorkBuddyCheck(w http.ResponseWriter, r *http.Request) {
+	var in service.WorkBuddyCheckInput
+	if err := apix.DecodeJSON(r, &in); err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	writeData(w, http.StatusOK, s.Service.WorkBuddySelfCheck(role(r), in))
+}
+
+func (s *Server) handleSnippet(w http.ResponseWriter, r *http.Request) {
+	var in service.SnippetInput
+	if err := apix.DecodeJSON(r, &in); err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	out, err := s.Service.GenerateSnippet(role(r), in)
+	if err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	writeData(w, http.StatusOK, out)
+}
+
+func (s *Server) handleDoctorRun(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		InstanceID string `json:"instanceId"`
+		ComboName  string `json:"comboName"`
+	}
+	if err := apix.DecodeJSON(r, &in); err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	out, err := s.Service.RunDoctor(r.Context(), role(r), in.InstanceID, in.ComboName)
+	if err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	writeData(w, http.StatusOK, out)
+}
+
+func (s *Server) handleDoctorReports(w http.ResponseWriter, r *http.Request) {
+	writeData(w, http.StatusOK, s.Service.Store.DoctorReports())
+}
+
+func (s *Server) handleReconcile(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		EndpointID string `json:"endpointId"`
+	}
+	if err := apix.DecodeJSON(r, &in); err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	out, err := s.Service.Reconcile(r.Context(), role(r), in.EndpointID)
+	if err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	writeData(w, http.StatusOK, out)
+}
+
+func (s *Server) handleIsolations(w http.ResponseWriter, r *http.Request) {
+	writeData(w, http.StatusOK, map[string]any{
+		"isolations": s.Service.Store.Isolations(), "balances": s.Service.Store.BalanceRecords(),
+		"alerts": s.Service.Alerts(),
+	})
+}
+
+func (s *Server) handleRestoreIsolation(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		EndpointID string `json:"endpointId"`
+	}
+	if err := apix.DecodeJSON(r, &in); err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	id := r.PathValue("id")
+	if in.EndpointID == "" {
+		for _, iso := range s.Service.Store.Isolations() {
+			if iso.ID == id {
+				in.EndpointID = iso.EndpointID
+				break
+			}
+		}
+	}
+	out, err := s.Service.RestoreEndpoint(r.Context(), role(r), in.EndpointID)
+	if err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	writeData(w, http.StatusOK, out)
+}
+
+func (s *Server) handleBaseline(w http.ResponseWriter, r *http.Request) {
+	writeData(w, http.StatusOK, s.Service.BuildBaseline())
+}
+
+func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
+	writeData(w, http.StatusOK, s.Service.Audits())
+}
+
+func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request) {
+	writeData(w, http.StatusOK, s.Service.Alerts())
+}
+
+// --- OpenAI-compatible /v1 gateway ---
+
+type chatBody struct {
+	Model    string             `json:"model"`
+	Messages []provider.Message `json:"messages"`
+	Stream   bool               `json:"stream"`
+}
+
+func parseChatBody(w http.ResponseWriter, r *http.Request) (chatBody, bool) {
+	var body chatBody
+	if err := apix.DecodeJSON(r, &body); err != nil {
+		writeOpenAIError(w, http.StatusBadRequest, apix.ConfigInvalid, "请求 JSON 格式无效")
+		return body, false
+	}
+	if strings.TrimSpace(body.Model) == "" || len(body.Messages) == 0 {
+		writeOpenAIError(w, http.StatusBadRequest, apix.ConfigInvalid, "model 与 messages 必填")
+		return body, false
+	}
+	return body, true
+}
+
+func (s *Server) handleV1Models(w http.ResponseWriter, r *http.Request) {
+	var data []map[string]any
+	for name, c := range s.Service.Store.Combos() {
+		data = append(data, map[string]any{"id": name, "object": "model", "owned_by": "freeroute-hub", "strategy": c.Strategy})
+	}
+	for id, ep := range s.Service.Store.Endpoints() {
+		if ep.Eligible() {
+			data = append(data, map[string]any{"id": id, "object": "model", "owned_by": ep.Provider})
+		}
+	}
+	sort.Slice(data, func(i, j int) bool { return fmt.Sprint(data[i]["id"]) < fmt.Sprint(data[j]["id"]) })
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": data})
+}
+
+func (s *Server) handleV1Chat(w http.ResponseWriter, r *http.Request) {
+	body, ok := parseChatBody(w, r)
+	if !ok {
+		return
+	}
+	req := router.RouteRequest{
+		ClientPlatform: r.Header.Get("X-FreeRoute-Client"),
+		RequestedModel: body.Model, Messages: body.Messages, Stream: body.Stream,
+		SessionHeader: firstNonEmpty(r.Header.Get("x-session-id"), r.Header.Get("x-deepseek-harness-session-id")),
+		Scenario:      r.Header.Get("X-Sandbox-Scenario"),
+	}
+	if req.ClientPlatform == "" {
+		req.ClientPlatform = "workbuddy"
+	}
+	res, err := s.Service.Router.Execute(r.Context(), req)
+	setTraceHeaders(w, res)
+	if err != nil {
+		code := apix.UpstreamExhausted
+		if ae := apix.AsAppError(err); ae != nil {
+			code = ae.Code
+		}
+		status := http.StatusBadGateway
+		if code == apix.ConfigInvalid {
+			status = http.StatusBadRequest
+		}
+		writeOpenAIError(w, status, code, err.Error())
+		return
+	}
+	id := res.Trace.RequestID
+	if body.Stream {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		chunk := map[string]any{
+			"id": id, "object": "chat.completion.chunk", "model": res.Trace.FinalModel,
+			"choices": []any{map[string]any{
+				"index": 0, "delta": map[string]string{"role": "assistant", "content": res.Response.Content},
+				"finish_reason": "stop",
+			}},
+		}
+		b, _ := json.Marshal(chunk)
+		_, _ = fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", b)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"id": id, "object": "chat.completion", "created": time.Now().Unix(),
+		"model": res.Trace.FinalModel,
+		"choices": []any{map[string]any{
+			"index":         0,
+			"message":       map[string]any{"role": "assistant", "content": res.Response.Content},
+			"finish_reason": "stop",
+		}},
+		"usage": map[string]any{
+			"prompt_tokens": res.Response.TokensIn, "completion_tokens": res.Response.TokensOut,
+			"total_tokens": res.Response.TokensIn + res.Response.TokensOut,
+		},
+	})
+}
+
+func (s *Server) handleV1Responses(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Model string `json:"model"`
+		Input any    `json:"input"`
+	}
+	if err := apix.DecodeJSON(r, &body); err != nil {
+		writeOpenAIError(w, http.StatusBadRequest, apix.ConfigInvalid, "请求 JSON 格式无效")
+		return
+	}
+	msgs, ok := normalizeInput(body.Input)
+	if !ok {
+		writeOpenAIError(w, http.StatusBadRequest, apix.ConfigInvalid, "input 必须是字符串或消息数组")
+		return
+	}
+	res, err := s.Service.Router.Execute(r.Context(), router.RouteRequest{
+		ClientPlatform: "agent", RequestedModel: body.Model, Messages: msgs,
+		SessionHeader: firstNonEmpty(r.Header.Get("x-session-id"), r.Header.Get("x-deepseek-harness-session-id")),
+		Scenario:      r.Header.Get("X-Sandbox-Scenario"),
+	})
+	setTraceHeaders(w, res)
+	if err != nil {
+		writeOpenAIError(w, http.StatusBadGateway, apix.UpstreamExhausted, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"id": "resp_" + res.Trace.RequestID, "object": "response", "model": res.Trace.FinalModel,
+		"output": []any{map[string]any{
+			"type": "message", "role": "assistant",
+			"content": []any{map[string]any{"type": "output_text", "text": res.Response.Content}},
+		}},
+	})
+}
+
+func (s *Server) handleV1Messages(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Model     string             `json:"model"`
+		MaxTokens int                `json:"max_tokens"`
+		Messages  []provider.Message `json:"messages"`
+	}
+	if err := apix.DecodeJSON(r, &body); err != nil {
+		writeOpenAIError(w, http.StatusBadRequest, apix.ConfigInvalid, "请求 JSON 格式无效")
+		return
+	}
+	if body.Model == "" || len(body.Messages) == 0 {
+		writeOpenAIError(w, http.StatusBadRequest, apix.ConfigInvalid, "model 与 messages 必填")
+		return
+	}
+	res, err := s.Service.Router.Execute(r.Context(), router.RouteRequest{
+		ClientPlatform: "agent", RequestedModel: body.Model, Messages: body.Messages,
+		SessionHeader: firstNonEmpty(r.Header.Get("x-session-id"), r.Header.Get("x-deepseek-harness-session-id")),
+		Scenario:      r.Header.Get("X-Sandbox-Scenario"),
+	})
+	setTraceHeaders(w, res)
+	if err != nil {
+		writeOpenAIError(w, http.StatusBadGateway, apix.UpstreamExhausted, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"id": "msg_" + res.Trace.RequestID, "type": "message", "role": "assistant",
+		"model":   res.Trace.FinalModel,
+		"content": []any{map[string]any{"type": "text", "text": res.Response.Content}},
+	})
+}
+
+func normalizeInput(input any) ([]provider.Message, bool) {
+	switch v := input.(type) {
+	case string:
+		return []provider.Message{{Role: "user", Content: v}}, true
+	case []any:
+		out := make([]provider.Message, 0, len(v))
+		for _, item := range v {
+			m, ok := item.(map[string]any)
+			if !ok {
+				return nil, false
+			}
+			role, _ := m["role"].(string)
+			content, _ := m["content"].(string)
+			if role == "" {
+				role = "user"
+			}
+			out = append(out, provider.Message{Role: role, Content: content})
+		}
+		return out, len(out) > 0
+	default:
+		return nil, false
+	}
+}
+
+func setTraceHeaders(w http.ResponseWriter, res router.RouteResult) {
+	w.Header().Set("X-OmniRoute-Model", res.Trace.FinalModel)
+	w.Header().Set("X-OmniRoute-Provider", res.Trace.FinalProvider)
+	w.Header().Set("X-FreeRoute-Request-Id", res.Trace.RequestID)
+	w.Header().Set("X-FreeRoute-Switches", fmt.Sprint(len(res.Switches)))
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
+}
