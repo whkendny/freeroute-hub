@@ -35,22 +35,36 @@ type Alert struct {
 }
 
 type Service struct {
-	Cfg     config.Config
-	Store   store.Store
-	Adapter provider.Adapter
-	Router  *router.Router
-	mu      sync.Mutex
-	audits  []AuditEntry
-	alerts  []Alert
-	now     func() time.Time
+	Cfg             config.Config
+	Store           store.Store
+	Adapter         provider.Adapter
+	Router          *router.Router
+	mu              sync.Mutex
+	audits          []AuditEntry
+	alerts          []Alert
+	now             func() time.Time
+	sessionStickies map[string]sessionSticky // PR-13 LKGP sticky sessions
 }
 
 func New(cfg config.Config, s store.Store, a provider.Adapter) *Service {
-	return &Service{
+	svc := &Service{
 		Cfg: cfg, Store: s, Adapter: a,
-		Router: router.New(cfg, s, a),
-		now:    time.Now,
+		Router:          router.New(cfg, s, a),
+		now:             time.Now,
+		sessionStickies: make(map[string]sessionSticky),
 	}
+	// Wire LKGP session affinity hooks into the router (PR-13).
+	svc.Router.SessionStickyFn = func(sessionKey string) string {
+		svc.mu.Lock()
+		defer svc.mu.Unlock()
+		sticky, ok := svc.sessionStickies[sessionKey]
+		if !ok || svc.Now().After(sticky.ExpiresAt) {
+			return ""
+		}
+		return sticky.ModelID
+	}
+	svc.Router.PinSessionFn = svc.PinSession
+	return svc
 }
 
 func (s *Service) Now() time.Time {
@@ -89,6 +103,76 @@ func (s *Service) alert(typ, target, message string) *Alert {
 	}
 	s.alerts = append(s.alerts, a)
 	return &a
+}
+
+// --- PR-13: Session affinity (LKGP sticky) + fixed rerun ---
+
+// sessionSticky tracks which model a session is currently locked to (LKGP).
+// This is session-level state, never writes to the global combo.
+type sessionSticky struct {
+	ModelID    string
+	LockedAt   time.Time
+	ExpiresAt  time.Time
+	FixedRerun bool // true after user clicks "fixed rerun"
+}
+
+// SessionStatusView returns the current sticky state for a session.
+type SessionStatusView struct {
+	SessionKey    string    `json:"sessionKey"`
+	SessionSource string    `json:"sessionKeySource"`
+	LockedModel   string    `json:"lockedModel,omitempty"`
+	ExpiresAt     time.Time `json:"expiresAt,omitempty"`
+	RemainingSec  int64     `json:"remainingSec,omitempty"`
+	FixedRerun    bool      `json:"fixedRerun"`
+}
+
+func (s *Service) SessionStatus(sessionKey string) SessionStatusView {
+	view := SessionStatusView{SessionKey: sessionKey}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sticky, ok := s.sessionStickies[sessionKey]
+	if !ok || s.Now().After(sticky.ExpiresAt) {
+		return view
+	}
+	view.LockedModel = sticky.ModelID
+	view.ExpiresAt = sticky.ExpiresAt
+	view.RemainingSec = int64(sticky.ExpiresAt.Sub(s.Now()).Seconds())
+	view.FixedRerun = sticky.FixedRerun
+	return view
+}
+
+// PinSession locks a session to a specific model for SessionTTL duration.
+// This is the LKGP mechanism: once a session lands on a model, subsequent
+// requests prefer that model until the TTL expires (PR-13).
+func (s *Service) PinSession(sessionKey, modelID string) {
+	if sessionKey == "" || modelID == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.Now()
+	s.sessionStickies[sessionKey] = sessionSticky{
+		ModelID: modelID, LockedAt: now, ExpiresAt: now.Add(s.Cfg.SessionTTL),
+	}
+}
+
+// FixedRerun pins the current model and marks the session as "fixed rerun".
+// This does NOT modify the global combo — it only boosts stickiness for this session (PR-13 Accept).
+func (s *Service) FixedRerun(role domain.Role, sessionKey, modelID string) (SessionStatusView, error) {
+	if err := s.requireRole(role, domain.RoleMember); err != nil {
+		return SessionStatusView{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.Now()
+	s.sessionStickies[sessionKey] = sessionSticky{
+		ModelID: modelID, LockedAt: now, ExpiresAt: now.Add(s.Cfg.SessionTTL), FixedRerun: true,
+	}
+	s.audit(string(role), "session_fixed_rerun", sessionKey, "pinned to "+modelID)
+	return SessionStatusView{
+		SessionKey: sessionKey, LockedModel: modelID, ExpiresAt: now.Add(s.Cfg.SessionTTL),
+		RemainingSec: int64(s.Cfg.SessionTTL.Seconds()), FixedRerun: true,
+	}, nil
 }
 
 func (s *Service) requireRole(role domain.Role, need domain.Role) error {
@@ -208,6 +292,27 @@ func (s *Service) ProbeInstance(ctx context.Context, id string) (ProbeResultView
 	return view, nil
 }
 
+// --- PR-01: Instance enable/disable (state machine: 双通道在线 -> 停用) ---
+
+type SetInstanceDisabledInput struct {
+	Disabled bool `json:"disabled"`
+}
+
+func (s *Service) SetInstanceDisabled(role domain.Role, id string, disabled bool) (domain.Instance, error) {
+	if err := s.requireRole(role, domain.RoleAdmin); err != nil {
+		return domain.Instance{}, err
+	}
+	inst, ok := s.Store.Instances()[id]
+	if !ok {
+		return domain.Instance{}, apix.NewError(apix.InstanceNotFound, "实例不存在", 404)
+	}
+	inst.Disabled = disabled
+	inst.UpdatedAt = s.Now()
+	s.Store.SaveInstance(inst)
+	s.audit(string(role), "instance_disabled_changed", id, fmt.Sprintf("disabled=%v", disabled))
+	return inst, nil
+}
+
 // --- PR-02: Catalog discovery & custom endpoints ---
 
 type SyncCatalogResult struct {
@@ -227,6 +332,19 @@ func (s *Service) SyncCatalog(ctx context.Context, role domain.Role, instanceID,
 		if err := s.requireDualChannel(instanceID); err != nil {
 			return SyncCatalogResult{}, err
 		}
+	}
+	// Fall back to configured CatalogURL / ProxyKey when request did not supply them (PR-02 Radar sync).
+	if baseURL == "" {
+		baseURL = s.Cfg.CatalogURL
+	}
+	if baseURL == "" {
+		baseURL = s.Cfg.BaseURL // sandbox mode tolerates empty catalog URL
+	}
+	if key == "" {
+		key = s.Cfg.ProxyKey
+	}
+	if baseURL == "" {
+		return SyncCatalogResult{}, apix.NewError(apix.ConfigInvalid, "baseUrl 与 FR_CATALOG_URL 均为空，无法同步目录", 400)
 	}
 	models, err := s.Adapter.DiscoverModels(ctx, baseURL, key)
 	if err != nil {

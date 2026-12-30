@@ -61,6 +61,13 @@ async function probeSelected(){const id=document.getElementById('instanceSel').v
     await loadAll();
   }catch(e){toast('探活失败：'+e.message)}
 }
+function instanceState(i){
+  if(i.disabled)return '停用';
+  if(i.proxyStatus==='online'&&i.adminStatus==='online')return '双通道在线';
+  if(i.proxyStatus==='online')return '代理在线/管理未登录';
+  if(i.proxyStatus==='unreachable')return '离线';
+  return '代理在线/管理未登录';
+}
 function renderOverview(){
   const u=state.usage||{rows:[],pools:[],totalRequests:0};
   const ok=u.rows.reduce((s,r)=>s+r.success,0);
@@ -71,8 +78,12 @@ function renderOverview(){
     <div class="card"><h2>免费请求成功率 <span class="hint">North Star</span></h2><div class="metric"><span class="big">${rate}%</span><span class="sub">${u.totalRequests} 次真实轨迹</span></div><p class="note">按 X-OmniRoute-Model 实际应答归因</p></div>
     <div class="card"><h2>池去重剩余额度 <span class="hint">不重复累加</span></h2><div class="metric"><span class="big">${(totalRemain/1e6).toFixed(1)}M</span><span class="sub">tokens · ${u.pools.length} 个池</span></div><p class="note">同池多模型共享，预算只扣一次（R-06）</p></div>
     <div class="card"><h2>首字节前主动切换 <span class="hint">NFR-05</span></h2><div class="metric"><span class="big">${switches}</span><span class="sub">切换事件 · 首字节后不可 failover</span></div><p class="note">隔离中端点：${state.isolations.filter(x=>x.active).length}</p></div>`;
-  document.getElementById('instanceTable').innerHTML=`<table><thead><tr><th>实例</th><th>区域</th><th>代理</th><th>管理</th><th>版本</th><th>操作</th></tr></thead><tbody>`+
-    state.instances.map(i=>`<tr><td>${esc(i.name)}</td><td>${esc(i.region)}</td><td>${badge(i.proxyStatus)}</td><td>${badge(i.adminStatus)}</td><td>${esc(i.version||'未锁定')}</td><td><button class="btn sm admin-only" onclick="probeSelected()">重新探活</button></td></tr>`).join('')+`</tbody></table>`;
+  document.getElementById('instanceTable').innerHTML=`<table><thead><tr><th>实例</th><th>区域</th><th>代理</th><th>管理</th><th>状态</th><th>版本</th><th>操作</th></tr></thead><tbody>`+
+    state.instances.map(i=>`<tr><td>${esc(i.name)}</td><td>${esc(i.region)}</td><td>${badge(i.proxyStatus)}</td><td>${badge(i.adminStatus)}</td><td>${esc(instanceState(i))}</td><td>${esc(i.version||'未锁定')}</td><td><button class="btn sm admin-only" onclick="probeSelected()">重新探活</button> <button class="btn sm danger admin-only" onclick="toggleInstanceDisabled('${esc(i.id)}', ${!i.disabled})">${i.disabled?'启用':'停用'}</button></td></tr>`).join('')+`</tbody></table>`;
+}
+
+async function toggleInstanceDisabled(id, disabled){
+  try{await api(`/api/instances/${encodeURIComponent(id)}/disabled`,{method:'POST',body:JSON.stringify({disabled})});toast(disabled?'实例已停用（写操作阻断）':'实例已启用');await loadAll();}catch(e){toast('操作失败：'+e.message)}
 }
 
 function loadComboDraft(){const c=state.combos.find(x=>x.name===state.comboName);if(!c)return;state.draft=[...c.targets];document.getElementById('strategySel').value=c.strategy;renderTargets()}

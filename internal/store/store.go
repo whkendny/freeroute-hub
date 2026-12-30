@@ -37,6 +37,12 @@ type Store interface {
 
 	DoctorReports() []domain.DoctorReport
 	SaveDoctorReport(domain.DoctorReport)
+
+	BadCases() []domain.BadCase
+	SaveBadCase(domain.BadCase)
+
+	Webhooks() []domain.WebhookConfig
+	SaveWebhook(domain.WebhookConfig)
 }
 
 // MemoryStore is a concurrency-safe in-memory implementation for P0.
@@ -53,6 +59,8 @@ type MemoryStore struct {
 	balances   []domain.BalanceRecord
 	isolations []domain.Isolation
 	reports    []domain.DoctorReport
+	badCases   []domain.BadCase
+	webhooks   []domain.WebhookConfig
 }
 
 func NewMemoryStore() *MemoryStore {
@@ -211,4 +219,28 @@ func (s *MemoryStore) SaveDoctorReport(v domain.DoctorReport) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.reports = append(s.reports, v)
+}
+
+func (s *MemoryStore) BadCases() []domain.BadCase {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return append([]domain.BadCase(nil), s.badCases...)
+}
+
+func (s *MemoryStore) SaveBadCase(v domain.BadCase) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.badCases = append(s.badCases, v)
+}
+
+func (s *MemoryStore) Webhooks() []domain.WebhookConfig {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return append([]domain.WebhookConfig(nil), s.webhooks...)
+}
+
+func (s *MemoryStore) SaveWebhook(v domain.WebhookConfig) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.webhooks = append(s.webhooks, v)
 }

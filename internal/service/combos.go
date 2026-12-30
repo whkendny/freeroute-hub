@@ -228,3 +228,104 @@ func instanceOrDefault(s store.Store, id string) string {
 	}
 	return ""
 }
+
+// --- PR-11: Scene-based combo templates ---
+
+type ComboTemplate struct {
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	Description  string   `json:"description"`
+	Platform     string   `json:"platform"` // workbuddy | office | dsh | eval | local
+	Strategy     string   `json:"strategy"`
+	RequireTools bool     `json:"requireTools"`
+	Targets      []string `json:"targets"`
+	Compat       []string `json:"compat"`
+	Notes        string   `json:"notes"`
+}
+
+func (s *Service) ListComboTemplates() []ComboTemplate {
+	all := s.Store.Endpoints()
+	var tools []string
+	for _, ep := range all {
+		if ep.SupportsTools {
+			tools = append(tools, ep.ID)
+		}
+	}
+	if len(tools) == 0 {
+		tools = []string{"zhipu/glm-4.6-flash", "modelscope/qwen3-coder:30b", "minimax/minimax-m2.5"}
+	}
+	templates := []ComboTemplate{
+		{
+			ID: "workbuddy", Name: "WorkBuddy 助手", Platform: "workbuddy",
+			Description: "WorkBuddy 官方模板：优先国内免费工具模型",
+			Strategy:    "context-relay", RequireTools: true,
+			Targets: tools,
+			Compat:  []string{"tools-format:openai", "context-format:openai", "http-format:openai"},
+			Notes:   "x-session-id 透传；LKGP 粘性 30 分钟",
+		},
+		{
+			ID: "office-nonstream", Name: "Office 非流式生成", Platform: "office",
+			Description: "飞书文档/PPT 生成：非流式输出，长上下文不切格式",
+			Strategy:    "context-summarize", RequireTools: false,
+			Targets: tools,
+			Compat:  []string{"tools-format:none", "context-format:openai", "http-format:nonstream"},
+			Notes:   "非流式模式，避免 chunk 截断；优先大上下文窗口模型",
+		},
+		{
+			ID: "dsh-coding", Name: "dsh 编码", Platform: "dsh",
+			Description: "DeepSeek Harness：编码辅助，4 项 compat 全对齐",
+			Strategy:    "context-relay", RequireTools: true,
+			Targets: tools,
+			Compat: []string{
+				"tools-format:dsh", "context-format:dsh", "http-format:dsh",
+				"max-context:400k", "auxiliary-model:" + tools[0],
+			},
+			Notes: "omniroute launch deepseek 一键拉起；x-deepseek-harness-session-id 映射",
+		},
+		{
+			ID: "eval-locked", Name: "评测锁定", Platform: "eval",
+			Description: "Benchmark 对比：锁定单模型，独立虚拟 Key",
+			Strategy:    "context-relay", RequireTools: false,
+			Targets: []string{tools[0]},
+			Compat:  []string{"tools-format:none", "context-format:openai", "http-format:openai"},
+			Notes:   "PR-21：独立虚拟 Key + Budget Rule 锁定；两次调用结果比对",
+		},
+		{
+			ID: "local-fallback", Name: "本地兜底", Platform: "local",
+			Description: "Ollama 本地保活：云端点全部隔离时切本地模型",
+			Strategy:    "context-relay", RequireTools: true,
+			Targets: append(append([]string(nil), tools...), "ollama/qwen3:14b"),
+			Compat:  []string{"tools-format:openai", "context-format:openai", "http-format:openai"},
+			Notes:   "PR-22：Ollama 进程检测 + 一键拉起；云端全部隔离时自动兜底",
+		},
+	}
+	return templates
+}
+
+func (s *Service) ApplyComboTemplate(role domain.Role, templateID string) (domain.Combo, error) {
+	if err := s.requireRole(role, domain.RoleAdmin); err != nil {
+		return domain.Combo{}, err
+	}
+	templates := s.ListComboTemplates()
+	var tmpl *ComboTemplate
+	for i := range templates {
+		if templates[i].ID == templateID {
+			tmpl = &templates[i]
+			break
+		}
+	}
+	if tmpl == nil {
+		return domain.Combo{}, apix.NewError(apix.NotFound, "模板不存在: "+templateID, 404)
+	}
+	result, err := s.SaveCombo(role, SaveComboInput{
+		Name:       tmpl.Name,
+		Strategy:   tmpl.Strategy,
+		Targets:    tmpl.Targets,
+		Confirm:    true,
+		InstanceID: "cn-main",
+	})
+	if err != nil {
+		return domain.Combo{}, err
+	}
+	return result.Combo, nil
+}

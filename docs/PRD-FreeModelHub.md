@@ -1,11 +1,11 @@
 # PRD-FreeModelHub
 
-# FreeModelHub 产品需求文档（PRD v1.0 · Implementation-ready）
+# FreeModelHub 产品需求文档（PRD v1.1 · Implementation Status）
 
 > **文档定位**：研发、设计、测试与业务共同使用的验收基线。继承《产品方案-FreeModelHub-AI产品方案.md》（Blueprint）与《产品需求优先级与组合决策.md》（`PR-01~32`），**不推翻 D-01\~****D-10 已确认决策**。
-> **当前阶段**：MVP 设计完成，待 P0 实测；**尚未生成或运行自研代码**，本文不含研发排期、RACI 与发布计划。
+> **当前阶段**：P0 代码已闭环，P1 核心项已落地；待真实 OmniRoute 环境实测；详见 §2.1 实现状态。
 > **编号沿用**：`FR-01~24`、`NFR-01~11`、`EX-01~42`、`PR-01~32`、`R-01~10` 与总纲一致。
-> **编写时间**：2026-12-30
+> **编写时间**：2026-12-30 · **更新时间**：2026-12-31（v1.1 标注实现状态）
 
 ---
 
@@ -52,6 +52,56 @@
 | **P1** | PR-11\~24：模板库、解释卡片、亲和状态条、触顶预测、健康分、自动隔离+Webhooks、输出护栏、Key/Budget 自动配对、权限与回滚、dsh 接入、评测锁定、Ollama 保活、政策周报、远程 CLI 规范 | 首字节后续写（待 P0 实测）、多实例聚合 |
 | **P2** | PR-25\~30：公网 HTTPS、飞书/豆包、A2A v1.0 垫片、续写式重试、薄聚合层 | 自有品牌客户端分发 |
 | **P3** | PR-31\~32：结构化任务状态快照、三平台独立分发 | 见优先级文档 §3.5 Not Now 清单 |
+
+### 2.1 实现状态（2026-12-31 更新）
+
+> 基于 Go 代码 `freeroute-hub` 实际交付标注。✅=代码已实现并通过测试；🟡=代码已实现但需真实环境实测；❌=未实现。
+
+#### P0（PR-01~10）— 代码已闭环
+
+| PR | 名称 | 状态 | 证据 |
+| --- | --- | --- | --- |
+| PR-01 | 安装与双通道探活 | ✅ | `POST /api/instances` + `POST /api/instances/{id}/probe` + `POST /api/instances/{id}/disabled`（停用/启用状态机） |
+| PR-02 | 免费模型发现与端点接入 | ✅ | `POST /api/catalog/sync`（回退 `FR_CATALOG_URL`）+ `POST /api/endpoints`；tos:avoid/region 过滤 |
+| PR-03 | combo 自定义调用顺序 | ✅ | `POST /api/combos` + 快照/版本冲突/回滚；二次确认 |
+| PR-04 | 首字节前主动切换与上下文接力 | ✅ | Router 16 因子评分 + `FallbackAttempts` 边界（默认 5 跳）+ `context-relay` 摘要 |
+| PR-05 | WorkBuddy 双指向自检 | 🟡 | `POST /api/onboarding/workbuddy-check` 已实现；`x-session-id` 透传需真实 WorkBuddy 验证 |
+| PR-06 | 首次运行体检包 | ✅ | `doctor --output json` + 四项必测（①429切换 ②首字节后中断 ③压缩长对话 ④compat+余额对账） |
+| PR-07 | 配置片段生成器 | 🟡 | `POST /api/snippets/generate` 已实现；dsh 4 项 compat + reasoningEfforts 已生成 |
+| PR-08 | 切换解释最小视图与归因 | ✅ | `GET /api/traces` + `GET /api/usage`；X-OmniRoute-Model/Provider 归因 + 池去重 |
+| PR-09 | 余额对账与硬隔离 | ✅ | `POST /api/reconcile`；扣费即隔离；恢复需重过对账 |
+| PR-10 | 实测基线采集 | ✅ | `baseline` CLI；所有未核实项标「待验证」 |
+
+#### P1（PR-11~24）— 核心项已落地
+
+| PR | 名称 | 状态 | 证据 |
+| --- | --- | --- | --- |
+| **PR-11** | 场景化 combo 模板库 | ✅ | `GET /api/combo-templates` + `POST /api/combo-templates/apply`；5 套模板（workbuddy/office-nonstream/dsh-coding/eval-locked/local-fallback） |
+| **PR-12** | 切换决策解释卡片 | ✅ | `GET /api/switch-cards`；聚合评分因子、handoffChars、truncatedMessages |
+| **PR-13** | 会话亲和 + 固定重跑 | ✅ | LKGP 粘性（成功后 PinSession）+ `GET /api/sessions/{key}` + `POST /api/sessions/fixed-rerun` |
+| **PR-14** | 触顶预测 | ✅ | `GET /api/forecast`；基于近 1 小时滚动速率估算触顶时刻 |
+| **PR-15** | 模型健康分 + 自动降权 | ✅ | `GET /api/model-health`；70% 成功率 + 30% 延迟评分；<50 分自动降为 degraded |
+| **PR-16** | 自动隔离 + Webhooks | ✅ | 401/403 激增自动隔离 + 429 激增告警；`GET/POST /api/webhooks` 注册/匹配/推送 |
+| **PR-17** | 工具/JSON 出口护栏 | ✅ | Router 出口校验 JSONValid/ToolCallsValid；失败同请求内切下一模型；BadCase 回归集 |
+| **PR-18** | 一平台一 Key 配对 | ✅ | `POST /api/platform-pair`；编排 combo + 虚拟 Key + Budget Rule + launch 标签 |
+| PR-19 | 只读分享 + 分级权限 + 回滚 | 🟡 | 权限矩阵/快照回滚已实现；CSV 导出与只读分享链接未实现 |
+| PR-20 | dsh 原生接入 | 🟡 | compat 片段已生成；`omniroute launch deepseek` 一键拉起未实现 |
+| PR-21 | 评测锁定模式 | 🟡 | 单模型 freeze 已实现；独立虚拟 Key + 两次结果比对未实现 |
+| PR-22 | Ollama 兜底保活 | ❌ | 进程检测与一键拉起未实现 |
+| PR-23 | 政策周报与升级预检 | ❌ | Radar 目录 vs pricing 快照对比未实现 |
+| PR-24 | repl 试用与远程 CLI | ❌ | `omniroute repl` / `omniroute connect` 规范未实现 |
+
+#### P2/P3（PR-25~32）— 未实现
+
+| PR | 名称 | 状态 |
+| --- | --- | --- |
+| PR-25 | 公网 HTTPS 入口 | ❌ |
+| PR-26/27 | 飞书 aily / 豆包接入 | 🟡（片段已生成，未实测） |
+| PR-28 | A2A v1.0 垫片 | ❌ |
+| PR-29 | 首字节后续写式重试 | ❌（待 P0 实测结论） |
+| PR-30 | 薄聚合层（多实例） | ❌ |
+| PR-31 | 结构化任务状态快照 | ❌ |
+| PR-32 | 三平台独立分发 | ❌ |
 
 ---
 

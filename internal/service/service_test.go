@@ -308,6 +308,93 @@ func TestPR10BaselineMarksUnverifiedTos(t *testing.T) {
 	}
 }
 
+// TestPR01InstanceDisableAndStateMachine verifies the enable/disable transition
+// and that writes are blocked when an instance is disabled (PR-01 state matrix).
+func TestPR01InstanceDisableAndStateMachine(t *testing.T) {
+	svc, s, _ := newTestService()
+	inst := srvInstance(t, svc, "cn-main")
+	if inst.Disabled {
+		t.Fatal("seeded instance must start enabled")
+	}
+	if inst.State() != "双通道在线" {
+		t.Fatalf("expected 双通道在线, got %s", inst.State())
+	}
+
+	// Admin disables the instance.
+	disabled, err := svc.SetInstanceDisabled(domain.RoleAdmin, "cn-main", true)
+	if err != nil {
+		t.Fatalf("SetInstanceDisabled(true) failed: %v", err)
+	}
+	if !disabled.Disabled || disabled.State() != "停用" {
+		t.Fatalf("expected 停用 state, got disabled=%v state=%s", disabled.Disabled, disabled.State())
+	}
+
+	// A management write (e.g. save combo) must now be blocked.
+	if _, err := svc.SaveCombo(domain.RoleAdmin, SaveComboInput{
+		Name: "workbuddy", Strategy: "context-relay",
+		Targets: []string{"zhipu/glm-4.6-flash"}, Confirm: true, InstanceID: "cn-main",
+	}); err == nil {
+		t.Fatal("combo save must be blocked when instance disabled")
+	}
+
+	// Viewer cannot disable.
+	if _, err := svc.SetInstanceDisabled(domain.RoleViewer, "cn-main", false); apix.AsAppError(err) == nil ||
+		apix.AsAppError(err).Code != apix.PermissionDenied {
+		t.Fatalf("Viewer disable must be denied, got %v", err)
+	}
+
+	// Admin re-enables.
+	reEnabled, err := svc.SetInstanceDisabled(domain.RoleAdmin, "cn-main", false)
+	if err != nil || reEnabled.Disabled {
+		t.Fatalf("SetInstanceDisabled(false) failed: %+v err=%v", reEnabled, err)
+	}
+	if reEnabled.State() != "双通道在线" {
+		t.Fatalf("expected 双通道在线 after re-enable, got %s", reEnabled.State())
+	}
+
+	// Audit trail should record both transitions.
+	acts := map[string]int{}
+	for _, a := range svc.Audits() {
+		acts[a.Action]++
+	}
+	if acts["instance_disabled_changed"] < 2 {
+		t.Fatalf("expected 2 instance_disabled_changed audit entries, got %v", acts)
+	}
+	_ = s
+}
+
+// TestPR04FallbackAttemptsBounded verifies that FR_FALLBACK_MAX_ATTEMPTS caps the
+// number of hops even when the chain is longer (PR-04: fallback 最多 5 跳).
+func TestPR04FallbackAttemptsBounded(t *testing.T) {
+	svc, _, sb := newTestService()
+	// Update both the service Cfg and the Router's copy (Router holds a value copy).
+	svc.Cfg.FallbackAttempts = 2
+	svc.Router.Cfg.FallbackAttempts = 2
+	sb.ResetAttempts()
+
+	// Make every candidate return 429 (429_first:99 covers the full chain of 4).
+	// With maxAttempts=2, we should see at most 2 hops before giving up.
+	_, err := svc.Router.Execute(context.Background(), router.RouteRequest{
+		RequestID:      "req-bounded",
+		ClientPlatform: "workbuddy",
+		RequestedModel: "workbuddy",
+		Messages:       []provider.Message{{Role: "user", Content: "测试边界"}},
+		Scenario:       "429_first:99", // every attempt returns 429
+	})
+	// err is expected because we run out of attempts.
+	if err == nil {
+		t.Fatal("expected exhaustion with bounded attempts")
+	}
+	traces := svc.Store.Traces()
+	if len(traces) == 0 {
+		t.Fatal("expected a trace to be persisted")
+	}
+	last := traces[len(traces)-1]
+	if len(last.Hops) > 2 {
+		t.Fatalf("expected at most 2 hops with FallbackAttempts=2, got %d", len(last.Hops))
+	}
+}
+
 func routeRequest(scenario string) router.RouteRequest {
 	return router.RouteRequest{
 		RequestID: "req-service-" + scenario, ClientPlatform: "workbuddy", RequestedModel: "workbuddy",

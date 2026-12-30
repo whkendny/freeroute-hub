@@ -273,6 +273,35 @@ type BaselineEntry struct {
 	Note          string  `json:"note,omitempty"`
 }
 
+// BadCase is a regression-set entry for PR-17 (EX-36 format guardrail).
+type BadCase struct {
+	ID        string    `json:"id"`
+	ModelID   string    `json:"modelId"`
+	RequestID string    `json:"requestId"`
+	Reason    string    `json:"reason"` // format_drift | tool_schema | json_parse
+	Detail    string    `json:"detail"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// WebhookConfig is a registered webhook endpoint for PR-16 (EX-37).
+type WebhookConfig struct {
+	ID        string    `json:"id"`
+	URL       string    `json:"url"`
+	Events    []string  `json:"events"` // isolation | connectionauth_failed | quota_critical
+	Secret    string    `json:"secret,omitempty"`
+	Active    bool      `json:"active"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// WebhookEvent is the payload sent to registered webhooks.
+type WebhookEvent struct {
+	Event     string    `json:"event"`
+	Target    string    `json:"target"`
+	Message   string    `json:"message"`
+	Detail    any       `json:"detail,omitempty"`
+	Timestamp time.Time `json:"timestamp"`
+}
+
 // DeriveSessionKey implements PRD §3: prefer client-passed header, fallback to first-user-message hash.
 func DeriveSessionKey(header, firstUserMessage string) (key, source string) {
 	h := strings.TrimSpace(header)

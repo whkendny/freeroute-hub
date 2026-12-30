@@ -98,6 +98,85 @@ func (s *Server) handleProbeInstance(w http.ResponseWriter, r *http.Request) {
 	writeData(w, http.StatusOK, out)
 }
 
+func (s *Server) handleSetInstanceDisabled(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Disabled bool `json:"disabled"`
+	}
+	if err := apix.DecodeJSON(r, &in); err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	out, err := s.Service.SetInstanceDisabled(role(r), r.PathValue("id"), in.Disabled)
+	if err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	writeData(w, http.StatusOK, out)
+}
+
+func (s *Server) handleSessionStatus(w http.ResponseWriter, r *http.Request) {
+	sessionKey := r.PathValue("sessionKey")
+	writeData(w, http.StatusOK, s.Service.SessionStatus(sessionKey))
+}
+
+func (s *Server) handleFixedRerun(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		SessionKey string `json:"sessionKey"`
+		ModelID    string `json:"modelId"`
+	}
+	if err := apix.DecodeJSON(r, &in); err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	out, err := s.Service.FixedRerun(role(r), in.SessionKey, in.ModelID)
+	if err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	writeData(w, http.StatusOK, out)
+}
+
+func (s *Server) handleListComboTemplates(w http.ResponseWriter, r *http.Request) {
+	writeData(w, http.StatusOK, s.Service.ListComboTemplates())
+}
+
+func (s *Server) handleApplyComboTemplate(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		TemplateID string `json:"templateId"`
+	}
+	if err := apix.DecodeJSON(r, &in); err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	out, err := s.Service.ApplyComboTemplate(role(r), in.TemplateID)
+	if err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	writeData(w, http.StatusOK, out)
+}
+
+func (s *Server) handleListWebhooks(w http.ResponseWriter, r *http.Request) {
+	writeData(w, http.StatusOK, s.Service.ListWebhooks())
+}
+
+func (s *Server) handleRegisterWebhook(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		URL    string   `json:"url"`
+		Events []string `json:"events"`
+	}
+	if err := apix.DecodeJSON(r, &in); err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	out, err := s.Service.RegisterWebhook(role(r), in.URL, in.Events)
+	if err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	writeData(w, http.StatusOK, out)
+}
+
 func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request) {
 	m := s.Service.Store.Endpoints()
 	ids := make([]string, 0, len(m))
@@ -215,6 +294,36 @@ func (s *Server) handleFreezeCombo(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleTraces(w http.ResponseWriter, r *http.Request) {
 	writeData(w, http.StatusOK, s.Service.TraceView(100))
+}
+
+func (s *Server) handleSwitchDecisionCards(w http.ResponseWriter, r *http.Request) {
+	writeData(w, http.StatusOK, s.Service.SwitchDecisionCards(50))
+}
+
+func (s *Server) handleForecast(w http.ResponseWriter, r *http.Request) {
+	writeData(w, http.StatusOK, s.Service.ForecastPools())
+}
+
+func (s *Server) handleModelHealth(w http.ResponseWriter, r *http.Request) {
+	writeData(w, http.StatusOK, s.Service.ComputeModelHealth())
+}
+
+func (s *Server) handlePairPlatform(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Platform  string   `json:"platform"`
+		ComboName string   `json:"comboName"`
+		Targets   []string `json:"targets"`
+	}
+	if err := apix.DecodeJSON(r, &in); err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	out, err := s.Service.PairPlatform(role(r), in.Platform, in.ComboName, in.Targets)
+	if err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	writeData(w, http.StatusOK, out)
 }
 
 func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {

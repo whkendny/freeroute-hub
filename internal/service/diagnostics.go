@@ -150,7 +150,10 @@ func (s *Service) RunDoctor(ctx context.Context, role domain.Role, instanceID, c
 	c2.DurationMs = time.Since(t2).Milliseconds()
 	report.Checks = append(report.Checks, c2)
 
-	// ③ Compression level long conversation: tool / JSON drift check
+	// ③ Compression level long conversation: tool / JSON drift check.
+	// We run TWO passes: one clean (should pass format) and one drift-prone
+	// (sandbox marks invalid). The delta tells us whether the guardrail
+	// would have caught the drift on a real switch (PR-06 Accept).
 	t3 := time.Now()
 	c3 := domain.DoctorCheck{Name: "③ 压缩档位长对话"}
 	longMsgs := make([]provider.Message, 0, 18)
@@ -160,13 +163,29 @@ func (s *Service) RunDoctor(ctx context.Context, role domain.Role, instanceID, c
 			Content: fmt.Sprintf("第 %d 轮长对话：请保持工具参数与 JSON 结构一致，包含字段 id/name/args", i+1),
 		})
 	}
-	res3, err3 := s.Router.Execute(ctx, routerRequest(comboName, longMsgs, "compression_drift"))
-	if err3 == nil && res3.Response.JSONValid && res3.Response.ToolCallsValid {
+	// Pass A: clean long conversation — must preserve format even after handoff truncation.
+	if sb, ok := s.Adapter.(*provider.SandboxAdapter); ok {
+		sb.ResetAttempts()
+	}
+	res3a, err3a := s.Router.Execute(ctx, routerRequest(comboName, longMsgs, ""))
+	cleanOK := err3a == nil && res3a.Response.JSONValid && res3a.Response.ToolCallsValid
+	// Pass B: drift scenario — sandbox intentionally breaks JSON/tool format.
+	if sb, ok := s.Adapter.(*provider.SandboxAdapter); ok {
+		sb.ResetAttempts()
+	}
+	res3b, _ := s.Router.Execute(ctx, routerRequest(comboName, longMsgs, "compression_drift"))
+	driftDetected := !res3b.Response.JSONValid || !res3b.Response.ToolCallsValid
+	switchSwitched := len(res3b.Switches) > 0
+	switch {
+	case cleanOK && driftDetected:
 		c3.Status = "green"
-		c3.Message = "工具参数与 JSON 未漂移"
-	} else {
+		c3.Message = "长对话压缩后格式保持一致；漂移场景被如实标记（P1 启用出口护栏后可同请求内切下一模型）"
+	case cleanOK && !driftDetected:
 		c3.Status = "yellow"
-		c3.Message = "检测到工具/JSON 格式漂移；P0 记录基线，P1 启用 EX-36 出口护栏"
+		c3.Message = "长对话格式未漂移，但漂移检测场景未触发；请人工核对压缩档位配置"
+	default:
+		c3.Status = "yellow"
+		c3.Message = fmt.Sprintf("检测到工具/JSON 格式漂移（switched=%v）；P0 记录基线，P1 启用 EX-36 出口护栏", switchSwitched)
 		c3.FixCommand = "降低压缩档位或启用 EX-36 同请求内切下一模型"
 	}
 	c3.DurationMs = time.Since(t3).Milliseconds()

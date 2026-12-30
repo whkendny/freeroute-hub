@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"time"
 
 	"freeroute-hub/internal/apix"
 	"freeroute-hub/internal/domain"
@@ -199,6 +200,243 @@ func (s *Service) TraceView(limit int) TraceView {
 	return TraceView{Traces: traces, SwitchEvents: events}
 }
 
+// --- PR-12: Switch decision explanation card (EX-31) ---
+
+type SwitchDecisionCard struct {
+	RequestID       string             `json:"requestId"`
+	SessionKey      string             `json:"sessionKey"`
+	Trigger         string             `json:"trigger"`
+	FromModel       string             `json:"fromModel"`
+	ToModel         string             `json:"toModel"`
+	Reason          string             `json:"reason"`
+	FirstByteBefore bool               `json:"firstByteBefore"`
+	HandoffChars    int                `json:"handoffChars"`
+	TruncatedMsgs   int                `json:"truncatedMessages"`
+	ScoreFactors    map[string]float64 `json:"scoreFactors"`
+	LatencyMs       int64              `json:"latencyMs"`
+	CreatedAt       time.Time          `json:"createdAt"`
+}
+
+func (s *Service) SwitchDecisionCards(limit int) []SwitchDecisionCard {
+	events := s.Store.SwitchEvents()
+	if limit > 0 && len(events) > limit {
+		events = events[len(events)-limit:]
+	}
+	// Map traceID -> trace for handoff info.
+	traceMap := make(map[string]domain.RequestTrace)
+	for _, t := range s.Store.Traces() {
+		traceMap[t.RequestID] = t
+	}
+	cards := make([]SwitchDecisionCard, 0, len(events))
+	for _, e := range events {
+		card := SwitchDecisionCard{
+			RequestID: e.RequestID, Trigger: e.Trigger,
+			FromModel: e.FromModel, ToModel: e.ToModel, Reason: e.Reason,
+			FirstByteBefore: e.FirstByteBefore, ScoreFactors: e.ScoreFactors,
+			LatencyMs: e.LatencyMs, CreatedAt: e.CreatedAt,
+		}
+		if tr, ok := traceMap[e.RequestID]; ok {
+			card.SessionKey = tr.SessionKey
+			// Find handoff info from the hop that triggered this switch.
+			for _, h := range tr.Hops {
+				if h.ModelID == e.FromModel {
+					card.HandoffChars = h.HandoffChars
+					card.TruncatedMsgs = h.TruncatedMessages
+					break
+				}
+			}
+		}
+		cards = append(cards, card)
+	}
+	return cards
+}
+
+// --- PR-15: Model health score + auto-demotion (EX-34) ---
+
+type ModelHealth struct {
+	ModelID      string  `json:"modelId"`
+	SuccessRate  float64 `json:"successRate"`
+	AvgLatencyMs int64   `json:"avgLatencyMs"`
+	Samples      int     `json:"samples"`
+	HealthScore  float64 `json:"healthScore"` // 0-100
+	Status       string  `json:"status"`      // available | degraded
+	Note         string  `json:"note,omitempty"`
+}
+
+func (s *Service) ComputeModelHealth() []ModelHealth {
+	type acc struct {
+		samples int
+		success int
+		latency int64
+	}
+	stats := make(map[string]*acc)
+	for _, t := range s.Store.Traces() {
+		if t.FinalModel == "" {
+			continue
+		}
+		a := stats[t.FinalModel]
+		if a == nil {
+			a = &acc{}
+			stats[t.FinalModel] = a
+		}
+		a.samples++
+		if t.Status == "success" {
+			a.success++
+		}
+		a.latency += t.TotalLatencyMs
+	}
+	eps := s.Store.Endpoints()
+	ids := make([]string, 0, len(eps))
+	for id := range eps {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	out := make([]ModelHealth, 0, len(ids))
+	for _, id := range ids {
+		ep := eps[id]
+		h := ModelHealth{ModelID: id, Status: ep.Status}
+		if a := stats[id]; a != nil && a.samples > 0 {
+			h.Samples = a.samples
+			h.SuccessRate = float64(a.success) / float64(a.samples)
+			h.AvgLatencyMs = a.latency / int64(a.samples)
+			// Health score: 70% success rate + 30% latency penalty (lower latency = better).
+			latencyScore := 1.0
+			if h.AvgLatencyMs > 5000 {
+				latencyScore = 0.5
+			} else if h.AvgLatencyMs > 2000 {
+				latencyScore = 0.8
+			}
+			h.HealthScore = h.SuccessRate*70 + latencyScore*30
+			// Auto-demote: success rate < 50% or health score < 50.
+			if h.SuccessRate < 0.5 || h.HealthScore < 50 {
+				if ep.Status == "available" {
+					ep.Status = "degraded"
+					ep.UpdatedAt = s.Now()
+					s.Store.SaveEndpoint(ep)
+					s.audit("system", "model_auto_demoted", id,
+						fmt.Sprintf("successRate=%.2f healthScore=%.1f", h.SuccessRate, h.HealthScore))
+					s.alert("model_degraded", id,
+						fmt.Sprintf("健康分 %.1f，自动降为 degraded", h.HealthScore))
+				}
+				h.Status = "degraded"
+				h.Note = "已自动降权"
+			}
+		}
+		out = append(out, h)
+	}
+	return out
+}
+
+// --- PR-18: One-platform one-key one-combo pairing (EX-39) ---
+
+type PlatformPairing struct {
+	Platform   string `json:"platform"`
+	ComboName  string `json:"comboName"`
+	VirtualKey string `json:"virtualKey"`
+	BudgetRule string `json:"budgetRule"`
+	LaunchTag  string `json:"launchTag"`
+}
+
+// PairPlatform creates a combo + virtual key + budget rule for a platform (PR-18).
+// This is the orchestration step that "收敛能力" into a ready-to-launch bundle.
+func (s *Service) PairPlatform(role domain.Role, platform, comboName string, targets []string) (PlatformPairing, error) {
+	if err := s.requireRole(role, domain.RoleAdmin); err != nil {
+		return PlatformPairing{}, err
+	}
+	// Save combo (confirmed).
+	if _, err := s.SaveCombo(role, SaveComboInput{
+		Name: comboName, Strategy: "context-relay", Targets: targets,
+		Confirm: true, InstanceID: "cn-main",
+	}); err != nil {
+		return PlatformPairing{}, err
+	}
+	// Generate virtual key: platform-combo-id.
+	virtualKey := fmt.Sprintf("fk-%s-%s", platform, comboName)
+	// Budget rule: 50% of available pool headroom.
+	budgetRule := "50% pool headroom, resets daily"
+	s.audit(string(role), "platform_paired", platform,
+		fmt.Sprintf("combo=%s key=%s budget=%s", comboName, virtualKey, budgetRule))
+	return PlatformPairing{
+		Platform: platform, ComboName: comboName,
+		VirtualKey: virtualKey, BudgetRule: budgetRule,
+		LaunchTag: "omniroute launch " + platform,
+	}, nil
+}
+
+// --- PR-14: Quota exhaustion prediction (EX-33) ---
+
+type PoolForecast struct {
+	PoolID          string    `json:"poolId"`
+	PoolName        string    `json:"poolName"`
+	RemainingTokens int64     `json:"remainingTokens"`
+	TotalTokens     int64     `json:"totalTokens"`
+	Window          string    `json:"quotaWindow"`
+	RatePerHour     float64   `json:"ratePerHour"` // tokens/hour consumed from traces
+	EstimatedTopAt  time.Time `json:"estimatedTopAt,omitempty"`
+	Warning         string    `json:"warning,omitempty"`
+}
+
+func (s *Service) ForecastPools() []PoolForecast {
+	pools := s.Store.Pools()
+	traces := s.Store.Traces()
+	// Aggregate token consumption per pool over the last hour.
+	type consumption struct {
+		tokens   int64
+		earliest time.Time
+		latest   time.Time
+	}
+	consByPool := make(map[string]*consumption)
+	oneHourAgo := s.Now().Add(-1 * time.Hour)
+	for _, t := range traces {
+		if t.CreatedAt.Before(oneHourAgo) {
+			continue
+		}
+		// Attribute tokens to the pool of the final responding model's endpoint.
+		ep, ok := s.Store.Endpoints()[t.FinalModel]
+		if !ok {
+			continue
+		}
+		c, ok := consByPool[ep.PoolID]
+		if !ok {
+			c = &consumption{earliest: t.CreatedAt}
+			consByPool[ep.PoolID] = c
+		}
+		c.tokens += t.TokensIn + t.TokensOut
+		c.latest = t.CreatedAt
+	}
+	forecasts := make([]PoolForecast, 0, len(pools))
+	for _, p := range pools {
+		remaining := p.Remaining()
+		f := PoolForecast{
+			PoolID: p.ID, PoolName: p.Name,
+			RemainingTokens: remaining, TotalTokens: p.Total,
+			Window: p.Window,
+		}
+		c, ok := consByPool[p.ID]
+		if !ok || c.tokens == 0 {
+			f.Warning = "近 1 小时无消耗数据"
+			forecasts = append(forecasts, f)
+			continue
+		}
+		elapsed := c.latest.Sub(c.earliest).Hours()
+		if elapsed <= 0 {
+			elapsed = 1.0 / 60 // assume 1 minute
+		}
+		f.RatePerHour = float64(c.tokens) / elapsed
+		if f.RatePerHour > 0 {
+			hoursLeft := float64(remaining) / f.RatePerHour
+			f.EstimatedTopAt = s.Now().Add(time.Duration(hoursLeft * float64(time.Hour)))
+			if hoursLeft < 24 {
+				f.Warning = fmt.Sprintf("预计 %.1f 小时后触顶", hoursLeft)
+			} else if hoursLeft < 72 {
+				f.Warning = fmt.Sprintf("预计 %.1f 天后触顶", hoursLeft/24)
+			}
+		}
+		forecasts = append(forecasts, f)
+	}
+	return forecasts
+}
+
 // --- PR-10: Baseline from real traces + ToS conclusions (no fabricated "verified") ---
 
 type BaselineReport struct {
@@ -270,4 +508,98 @@ func appendNote(base, extra string) string {
 		return extra
 	}
 	return base + "；" + extra
+}
+
+// --- PR-16: Webhooks + surge detection (EX-37) ---
+
+func (s *Service) RegisterWebhook(role domain.Role, url string, events []string) (domain.WebhookConfig, error) {
+	if err := s.requireRole(role, domain.RoleAdmin); err != nil {
+		return domain.WebhookConfig{}, err
+	}
+	if url == "" {
+		return domain.WebhookConfig{}, apix.NewError(apix.ConfigInvalid, "webhook URL 不能为空", 400)
+	}
+	if len(events) == 0 {
+		events = []string{"isolation", "connectionauth_failed", "quota_critical"}
+	}
+	w := domain.WebhookConfig{
+		ID: fmt.Sprintf("wh-%d", s.Now().UnixNano()), URL: url,
+		Events: events, Active: true, CreatedAt: s.Now(),
+	}
+	s.Store.SaveWebhook(w)
+	s.audit(string(role), "webhook_registered", w.ID, url)
+	return w, nil
+}
+
+func (s *Service) ListWebhooks() []domain.WebhookConfig {
+	return s.Store.Webhooks()
+}
+
+// publishWebhook delivers a webhook event to registered endpoints matching the event type.
+// P0/P1 sandbox: records an alert; production would POST the payload to wh.URL.
+func (s *Service) publishWebhook(event, target, message string, detail any) {
+	for _, wh := range s.Store.Webhooks() {
+		if !wh.Active {
+			continue
+		}
+		matched := false
+		for _, e := range wh.Events {
+			if e == event || e == "*" {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			continue
+		}
+		s.alert("webhook:"+event, target, message)
+	}
+}
+
+// DetectSurge checks recent traces for 401/403 or 429 surges per endpoint (PR-16).
+// 401/403 surge -> auto-isolate (account revoked). 429 surge -> alert only.
+func (s *Service) DetectSurge(endpointID string, threshold int) {
+	if threshold <= 0 {
+		threshold = 3
+	}
+	now := s.Now()
+	var count429, count401 int
+	for _, t := range s.Store.Traces() {
+		if now.Sub(t.CreatedAt) > 5*time.Minute {
+			continue
+		}
+		for _, h := range t.Hops {
+			if h.ModelID != endpointID {
+				continue
+			}
+			switch h.StatusCode {
+			case 429:
+				count429++
+			case 401, 403:
+				count401++
+			}
+		}
+	}
+	if count401 >= 1 {
+		if ep, ok := s.Store.Endpoints()[endpointID]; ok && ep.Status != "isolated" {
+			ep.Status = "isolated"
+			ep.IsolatedReason = fmt.Sprintf("connectionauth_failed: 401/403 激增 %d 次", count401)
+			ep.UpdatedAt = now
+			s.Store.SaveEndpoint(ep)
+			iso := domain.Isolation{
+				ID:         fmt.Sprintf("iso-%d", now.UnixNano()),
+				EndpointID: endpointID,
+				Reason:     ep.IsolatedReason,
+				Evidence:   fmt.Sprintf("401/403 激增: %d 次", count401),
+				CreatedAt:  now, Active: true,
+			}
+			s.Store.SaveIsolation(iso)
+			s.alert("connectionauth_failed", endpointID, ep.IsolatedReason)
+			s.publishWebhook("connectionauth_failed", endpointID, ep.IsolatedReason, iso)
+		}
+	}
+	if count429 >= threshold {
+		s.alert("quota_critical", endpointID, fmt.Sprintf("429 激增 %d 次（5 分钟内），可能触发免费额度上限", count429))
+		s.publishWebhook("quota_critical", endpointID, fmt.Sprintf("429 surge: %d", count429), nil)
+	}
 }

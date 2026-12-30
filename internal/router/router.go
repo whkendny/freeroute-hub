@@ -19,6 +19,11 @@ type Router struct {
 	Store   store.Store
 	Adapter provider.Adapter
 	Now     func() time.Time
+	// SessionStickyFn is injected by Service to enable LKGP session affinity (PR-13).
+	// It returns the currently pinned model for a sessionKey, or "" if none.
+	SessionStickyFn func(sessionKey string) string
+	// PinSessionFn pins a session to a model after a successful response (PR-13).
+	PinSessionFn func(sessionKey, modelID string)
 }
 
 func New(cfg config.Config, s store.Store, a provider.Adapter) *Router {
@@ -123,9 +128,49 @@ func (r *Router) Execute(ctx context.Context, req RouteRequest) (RouteResult, er
 		candidates = ordered
 	}
 
+	// PR-13 LKGP: if this session is already pinned to a model, prefer it first.
+	// This is session-level affinity — it does NOT modify the global combo.
+	if r.SessionStickyFn != nil {
+		pinned := r.SessionStickyFn(trace.SessionKey)
+		if pinned != "" {
+			idx := -1
+			for i, c := range candidates {
+				if c.ID == pinned {
+					idx = i
+					break
+				}
+			}
+			if idx > 0 {
+				// Move pinned model to front, preserving relative order of the rest.
+				pinnedEp := candidates[idx]
+				rest := make([]domain.ModelEndpoint, 0, len(candidates)-1)
+				rest = append(rest, candidates[:idx]...)
+				rest = append(rest, candidates[idx+1:]...)
+				candidates = append([]domain.ModelEndpoint{pinnedEp}, rest...)
+				result.Switches = append(result.Switches, domain.SwitchEvent{
+					ID:              trace.RequestID + "+sticky",
+					RequestID:       trace.RequestID,
+					Trigger:         "session_sticky",
+					FromModel:       rest[0].ID,
+					ToModel:         pinnedEp.ID,
+					FirstByteBefore: true,
+					Reason:          fmt.Sprintf("会话亲和（LKGP）：优先使用上次成功的模型 %s", pinnedEp.ID),
+					CreatedAt:       now,
+				})
+			}
+		}
+	}
+
 	deadline := now.Add(r.Cfg.FallbackBudget)
 	started := now
+	maxAttempts := r.Cfg.FallbackAttempts
+	if maxAttempts <= 0 || maxAttempts > len(candidates) {
+		maxAttempts = len(candidates)
+	}
 	for i, ep := range candidates {
+		if i >= maxAttempts {
+			break
+		}
 		if r.now().After(deadline) && i > 0 {
 			break
 		}
@@ -203,6 +248,36 @@ func (r *Router) Execute(ctx context.Context, req RouteRequest) (RouteResult, er
 
 		hop.FirstByteBefore = true
 		trace.Hops = append(trace.Hops, hop)
+
+		// PR-17: exit-side format guardrail — validate tool_calls / JSON before committing.
+		// If invalid and another candidate remains, switch pre-first-byte (we haven't streamed yet).
+		formatInvalid := !resp.JSONValid || !resp.ToolCallsValid
+		if formatInvalid && i+1 < len(candidates) {
+			next := candidates[i+1].ID
+			result.Switches = append(result.Switches, domain.SwitchEvent{
+				ID:              trace.RequestID + fmt.Sprintf("+%d", i+1),
+				RequestID:       trace.RequestID,
+				Trigger:         "format_drift",
+				FromModel:       ep.ID,
+				ToModel:         next,
+				FirstByteBefore: true,
+				Reason:          fmt.Sprintf("出口校验失败：JSONValid=%v ToolCallsValid=%v，同请求内切下一模型（EX-36）", resp.JSONValid, resp.ToolCallsValid),
+				ScoreFactors:    map[string]float64{"jsonValid": boolToFloat(resp.JSONValid), "toolCallsValid": boolToFloat(resp.ToolCallsValid)},
+				LatencyMs:       resp.LatencyMs,
+				CreatedAt:       now,
+			})
+			// Record as a bad case in the regression set.
+			r.Store.SaveBadCase(domain.BadCase{
+				ID:        fmt.Sprintf("bad-%s-%d", trace.RequestID, i+1),
+				ModelID:   ep.ID,
+				RequestID: trace.RequestID,
+				Reason:    "format_drift",
+				Detail:    fmt.Sprintf("JSONValid=%v ToolCallsValid=%v", resp.JSONValid, resp.ToolCallsValid),
+				CreatedAt: now,
+			})
+			continue
+		}
+
 		trace.FinalModel = resp.Model // NFR-03: actual responding model, never req.RequestedModel
 		trace.FinalProvider = resp.Provider
 		trace.Status = "success"
@@ -213,6 +288,10 @@ func (r *Router) Execute(ctx context.Context, req RouteRequest) (RouteResult, er
 		result.Response = resp
 		r.deductPool(pools, ep.PoolID, resp.TokensIn+resp.TokensOut)
 		r.persist(result)
+		// PR-13 LKGP: pin this session to the successful model for subsequent requests.
+		if r.PinSessionFn != nil {
+			r.PinSessionFn(trace.SessionKey, resp.Model)
+		}
 		return result, nil
 	}
 
@@ -249,4 +328,11 @@ func endpointHeadroom(ep domain.ModelEndpoint, pools map[string]domain.FreeTierP
 		return p.Headroom()
 	}
 	return ep.Headroom()
+}
+
+func boolToFloat(b bool) float64 {
+	if b {
+		return 1
+	}
+	return 0
 }

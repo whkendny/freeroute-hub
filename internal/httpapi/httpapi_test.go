@@ -301,3 +301,25 @@ func TestOmniRouteModeAuthIsolation(t *testing.T) {
 		t.Fatalf("expected 401 without admin token, got %d", resp2.StatusCode)
 	}
 }
+
+func TestPR01InstanceDisableAPI(t *testing.T) {
+	e := newTestEnv(t, "sandbox")
+
+	// Viewer cannot disable.
+	resp, body := e.do(t, "POST", "/api/instances/cn-main/disabled", "Viewer", map[string]any{"disabled": true})
+	errCode(t, resp, body, apix.PermissionDenied)
+
+	// Admin disables the instance.
+	resp, body = e.do(t, "POST", "/api/instances/cn-main/disabled", "Admin", map[string]any{"disabled": true})
+	data := okData(t, resp, body)
+	if data["disabled"] != true {
+		t.Fatalf("expected disabled=true, got %v", data)
+	}
+
+	// Re-enable.
+	resp, body = e.do(t, "POST", "/api/instances/cn-main/disabled", "Admin", map[string]any{"disabled": false})
+	data = okData(t, resp, body)
+	if data["disabled"] != false {
+		t.Fatalf("expected disabled=false after re-enable, got %v", data)
+	}
+}
