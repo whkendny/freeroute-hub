@@ -67,23 +67,25 @@ flowchart LR
 4. WorkBuddy → 设置 → 模型 → 自定义（OpenAI 兼容）：Base URL 指向网关 `/v1`，模型 ID 填对应命名 combo；**同步切换底部「辅助任务模型」**。
 5. 运行 P0 四项必测：制造 429 看是否提前切换、首字节中断看上下文承接、压缩档位看工具/JSON 格式漂移、双协议 compat 开关。
 
-> 完整命令、环境变量与字段规格见《免费模型网关技术方案-OmniRoute版.md》与《PRD-FreeModelHub.md》。
+> 完整命令、环境变量与字段规格见 [《免费模型网关技术方案-OmniRoute版.md》](docs/免费模型网关技术方案-OmniRoute版.md) 与 [《PRD-FreeModelHub.md》](docs/PRD-FreeModelHub.md)。
 
 ## 文档导航与命名对齐
 
 本仓库沿用此前已评审的产品资料；**历史文档中的 **`FreeModelHub`** 是原产品代号，保持不变以保证版本可追溯**，统一对应关系如下：
 
+所有需求与方案文档统一存放在 `docs/` 目录，交互原型存放在 `prototype/` 目录。
+
 | 产品资料（原文件名） | 现行定位 | 与 `freeroute-hub` 的关系 |
 | --- | --- | --- |
-| `整体需求与方案总览.md` | 总纲 v3.0，唯一执行口径 | 需求编号、决策 Log `D-01~D-10` 与本仓库一致 |
-| `产品方案-FreeModelHub-AI产品方案.md` | Detailed Blueprint v1.0 | 产品名对齐为 **FreeRoute Hub** |
-| `PRD-FreeModelHub.md` | Implementation-ready PRD v1.0 | `PR-01~24` 逐条规格与验收标准 |
-| `产品需求优先级与组合决策.md` | `PR-01~32` 需求池与 MoSCoW/RICE | P0/P1/P2/P3 排期依据 |
-| `prototype/FreeModelHub-交互原型.html` | 7 界面单文件交互原型 | 评审交互与状态用 |
-| `免费模型网关技术方案-OmniRoute版.md` | 现行执行细则 | OmniRoute 基座与实测清单 |
-| `需求全景与体验增强清单.md` / `使用体验优化与扩展清单.md` | 需求基线与体验 backlog | `FR-xx` / `NFR-xx` / `EX-xx` 编号体系 |
-| `选型复核与方案修订建议.md` / `多客户端与A2A接入能力评估.md` / `Harness生态接入与兼容方案.md` | 专题评估 | 换基座、多客户端、Harness 决策依据 |
-| `免费模型网关与多实例控制台方案.md` | 📌 历史基线 / 原理参考 | 鉴权、归因、安全边界仍适用；`$19/年目录`、自建 Tauri 控制台已非执行口径 |
+| [整体需求与方案总览.md](docs/整体需求与方案总览.md) | 总纲 v3.0，唯一执行口径 | 需求编号、决策 Log `D-01~D-10` 与本仓库一致 |
+| [产品方案-FreeModelHub-AI产品方案.md](docs/产品方案-FreeModelHub-AI产品方案.md) | Detailed Blueprint v1.0 | 产品名对齐为 **FreeRoute Hub** |
+| [PRD-FreeModelHub.md](docs/PRD-FreeModelHub.md) | Implementation-ready PRD v1.0 | `PR-01~24` 逐条规格与验收标准 |
+| [产品需求优先级与组合决策.md](docs/产品需求优先级与组合决策.md) | `PR-01~32` 需求池与 MoSCoW/RICE | P0/P1/P2/P3 排期依据 |
+| [prototype/FreeModelHub-交互原型.html](prototype/FreeModelHub-交互原型.html) | 7 界面单文件交互原型 | 评审交互与状态用 |
+| [免费模型网关技术方案-OmniRoute版.md](docs/免费模型网关技术方案-OmniRoute版.md) | 现行执行细则 | OmniRoute 基座与实测清单 |
+| [需求全景与体验增强清单.md](docs/需求全景与体验增强清单.md) / [使用体验优化与扩展清单.md](docs/使用体验优化与扩展清单.md) | 需求基线与体验 backlog | `FR-xx` / `NFR-xx` / `EX-xx` 编号体系 |
+| [选型复核与方案修订建议.md](docs/选型复核与方案修订建议.md) / [多客户端与A2A接入能力评估.md](docs/多客户端与A2A接入能力评估.md) / [Harness生态接入与兼容方案.md](docs/Harness生态接入与兼容方案.md) | 专题评估 | 换基座、多客户端、Harness 决策依据 |
+| [免费模型网关与多实例控制台方案.md](docs/免费模型网关与多实例控制台方案.md) | 📌 历史基线 / 原理参考 | 鉴权、归因、安全边界仍适用；`$19/年目录`、自建 Tauri 控制台已非执行口径 |
 
 ## 合规边界与待实测项
 
