@@ -39,6 +39,8 @@
           <div class="row"><button class="btn primary admin-only" onclick="runDoctor()">运行体检包</button><button class="btn" onclick="go('combos')">调整顺序</button></div>
         </div>
         <div class="grid cols-3" id="overviewMetrics"></div>
+        <div class="card"><h2>多实例聚合视图 <span class="hint">PR-30 跨实例统计</span></h2><div id="aggregateBox"><p class="note">加载中…</p></div></div>
+        <div class="card"><h2>任务快照 <span class="hint">PR-31 会话状态恢复</span></h2><div id="taskSnapshotBox"><p class="note">加载中…</p></div></div>
         <div class="grid cols-2">
           <div class="card"><h2>实例状态 <span class="hint">双鉴权独立显示</span></h2><div id="instanceTable"></div></div>
           <div class="card"><h2>速赢入口 <span class="hint">PR-06/07/08/09/10</span></h2>
@@ -134,6 +136,13 @@
             <button class="btn primary admin-only" onclick="doPlatformPair()">生成配对</button>
           </div>
           <div id="pairResult" style="margin-top:10px"></div>
+        </div>
+        <div class="card"><h2>三平台独立分发 <span class="hint">PR-32 独立配置/Key/预算</span></h2>
+          <div class="row wrap">
+            <select id="distPlatform"><option value="workbuddy">WorkBuddy</option><option value="feishu-aily">飞书 aily</option><option value="doubao">豆包</option></select>
+            <button class="btn sm admin-only" onclick="configDistribution()">配置分发</button>
+          </div>
+          <div id="distList" style="margin-top:8px"></div>
         </div>
       </section>
 

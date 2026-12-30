@@ -187,11 +187,11 @@ async function loadBaseline(){try{const d=await api('/api/baseline');state.basel
 }catch(e){}}
 
 function refreshPage(p){
-  if(p==='overview')loadOverview();
+  if(p==='overview'){loadOverview();loadAggregate();loadTaskSnapshots()}
   else if(p==='combos'){loadComboDraft();renderSnapshots();loadComboTemplates()}
   else if(p==='timeline'){loadTimeline();loadSessionSticky();loadSwitchCards()}
   else if(p==='usage'){loadUsage();loadForecast();loadModelHealth()}
-  else if(p==='connect')renderClient();
+  else if(p==='connect'){renderClient();loadDistributions()}
   else if(p==='governance'){loadGovernance();loadWebhooks();loadOllama();loadPolicy();loadShareLinks()}
   else if(p==='doctor'){loadBaseline();renderClient()}
 }
@@ -326,6 +326,44 @@ async function doPlatformPair(){
     document.getElementById('pairResult').innerHTML=`<div class="ok-box">配对成功：虚拟 Key <code>${esc(d.virtualKey)}</code> · Budget Rule ${esc(d.budgetRuleId)} · ${esc(d.launchTag)}</div>`;
     toast('已生成 '+platform+' 配对');
   }catch(e){document.getElementById('pairResult').innerHTML=`<div class="err-box">配对失败：${esc(e.message)}</div>`}
+}
+
+// ===== Wave3: Management-view UI =====
+
+async function loadAggregate(){
+  try{const d=await api('/api/instances/aggregate');
+    const box=document.getElementById('aggregateBox');
+    if(!d||!d.length){box.innerHTML='<p class="note">暂无实例数据</p>';return}
+    box.innerHTML=`<table><thead><tr><th>实例</th><th>模式</th><th>在线</th><th>Combo</th><th>端点</th><th>隔离</th></tr></thead><tbody>`+
+      d.map(a=>`<tr><td>${esc(a.instanceId)}</td><td>${esc(a.mode)}</td><td>${a.online?'<span class="badge b-green">在线</span>':'<span class="badge b-red">离线</span>'}</td><td>${a.comboCount}</td><td>${a.endpointCount}</td><td>${a.isolatedCount}</td></tr>`).join('')+`</tbody></table>`;
+  }catch(e){document.getElementById('aggregateBox').innerHTML='<p class="note">聚合视图不可用</p>'}
+}
+
+async function loadTaskSnapshots(){
+  try{const d=await api('/api/snapshots');
+    const box=document.getElementById('taskSnapshotBox');
+    if(!d||!d.length){box.innerHTML='<p class="note">暂无任务快照</p><p class="note">在「切换解释」页可触发会话快照保存</p>';return}
+    box.innerHTML=`<table><thead><tr><th>快照</th><th>Session</th><th>Combo</th><th>锁定模型</th><th>状态</th><th>操作</th></tr></thead><tbody>`+
+      d.map(s=>`<tr><td><code>${esc(s.id)}</code></td><td>${esc(s.sessionKey)}</td><td>${esc(s.comboName)}</td><td>${esc(s.pinnedModel||'—')}</td><td><span class="badge ${s.status==='active'?'b-green':s.status==='recovered'?'b-amber':'b-gray'}">${esc(s.status)}</span></td><td>${s.status!=='recovered'?`<button class="btn sm admin-only" onclick="restoreSnapshot('${esc(s.id)}')">恢复</button>`:'—'}</td></tr>`).join('')+`</tbody></table>`;
+  }catch(e){document.getElementById('taskSnapshotBox').innerHTML='<p class="note">快照列表不可用</p>'}
+}
+
+async function restoreSnapshot(id){
+  try{await api(`/api/snapshots/${encodeURIComponent(id)}/restore`,{method:'POST'});toast('已恢复快照：'+id);await loadTaskSnapshots()}catch(e){toast('恢复失败：'+e.message)}
+}
+
+async function configDistribution(){
+  const platform=document.getElementById('distPlatform').value;
+  try{const d=await api('/api/platform-distributions',{method:'POST',body:JSON.stringify({platform,comboName:state.comboName})});
+    toast('已配置 '+platform+' 独立分发：'+d.virtualKey);await loadDistributions();
+  }catch(e){toast('配置失败：'+e.message)}
+}
+
+async function loadDistributions(){
+  try{const d=await api('/api/platform-distributions');
+    document.getElementById('distList').innerHTML=(d&&d.length)?
+      d.map(x=>`<div class="note">• <b>${esc(x.platform)}</b> → combo=<code>${esc(x.comboName)}</code> · Key=<code>${esc(x.virtualKey)}</code> · Budget=${esc(x.budgetRuleId)} ${x.independent?'<span class="badge b-green">独立</span>':''}</div>`).join(''):'<p class="note">暂无独立分发配置</p>';
+  }catch(e){document.getElementById('distList').innerHTML='<p class="note">分发列表不可用</p>'}
 }
 async function loadOverview(){try{const ov=await api('/api/overview');state.instances=ov.instances;state.usage=ov.usage;state.pools=ov.usage.pools;
   const sel=document.getElementById('instanceSel');const old=sel.value;sel.innerHTML=state.instances.map(i=>`<option value="${esc(i.id)}">${esc(i.name)}</option>`).join('');if(old)sel.value=old;
