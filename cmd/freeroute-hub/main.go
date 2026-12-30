@@ -143,6 +143,16 @@ func serve(cfg config.Config, app appBundle) error {
 		_ = httpSrv.Shutdown(shutdown)
 	}()
 	log.Printf("FreeRoute Hub %s | mode=%s | listen=http://%s | auth=%s", httpapi.AppVersion, cfg.Mode, cfg.ListenAddr, cfg.AuthMode)
+	if cfg.TLSCertFile != "" && cfg.TLSKeyFile != "" {
+		log.Printf("TLS enabled: cert=%s key=%s (PR-25)", cfg.TLSCertFile, cfg.TLSKeyFile)
+		if cfg.PublicURL != "" {
+			log.Printf("Public URL: %s", cfg.PublicURL)
+		}
+		if err := httpSrv.ListenAndServeTLS(cfg.TLSCertFile, cfg.TLSKeyFile); err != nil && err != http.ErrServerClosed {
+			return err
+		}
+		return nil
+	}
 	if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		return err
 	}

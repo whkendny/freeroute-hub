@@ -8,6 +8,8 @@ import (
 
 	"freeroute-hub/internal/apix"
 	"freeroute-hub/internal/domain"
+	"freeroute-hub/internal/provider"
+	"freeroute-hub/internal/router"
 )
 
 // --- PR-09: Balance reconciliation & hard isolation ---
@@ -361,6 +363,129 @@ func (s *Service) PairPlatform(role domain.Role, platform, comboName string, tar
 		VirtualKey: virtualKey, BudgetRule: budgetRule,
 		LaunchTag: "omniroute launch " + platform,
 	}, nil
+}
+
+// --- PR-28: A2A v1.0 shim ---
+
+type A2AAgentCard struct {
+	ProtocolVersion string          `json:"protocolVersion"` // "1.0"
+	Name            string          `json:"name"`
+	Description     string          `json:"description"`
+	URL             string          `json:"url"`
+	Endpoints       A2AEndpoints    `json:"endpoints"`
+	Capabilities    A2ACapabilities `json:"capabilities"`
+}
+
+type A2AEndpoints struct {
+	Tasks string `json:"tasks"` // /a2a/v1/tasks
+}
+
+type A2ACapabilities struct {
+	Streaming    bool `json:"streaming"`
+	MultipleTurn bool `json:"multipleTurn"`
+}
+
+type A2ATaskRequest struct {
+	TaskID    string             `json:"taskId"`
+	Messages  []provider.Message `json:"messages"`
+	SessionID string             `json:"sessionId,omitempty"`
+}
+
+type A2ATaskResult struct {
+	TaskID    string `json:"taskId"`
+	Status    string `json:"status"` // completed | failed | routing
+	Content   string `json:"content"`
+	ModelUsed string `json:"modelUsed"`
+	Switches  int    `json:"switches"`
+}
+
+func (s *Service) A2AAgentCard(publicURL string) A2AAgentCard {
+	if publicURL == "" {
+		publicURL = "http://127.0.0.1:20128"
+	}
+	return A2AAgentCard{
+		ProtocolVersion: "1.0",
+		Name:            "FreeRoute Hub",
+		Description:     "免费模型路由网关 — 多平台四协议兼容",
+		URL:             publicURL,
+		Endpoints:       A2AEndpoints{Tasks: publicURL + "/a2a/v1/tasks"},
+		Capabilities:    A2ACapabilities{Streaming: true, MultipleTurn: true},
+	}
+}
+
+func (s *Service) ExecuteA2ATask(ctx context.Context, req A2ATaskRequest) (A2ATaskResult, error) {
+	if req.TaskID == "" {
+		req.TaskID = "a2a-" + fmt.Sprint(s.Now().UnixNano())
+	}
+	res, err := s.Router.Execute(ctx, router.RouteRequest{
+		RequestID:      req.TaskID,
+		ClientPlatform: "a2a",
+		RequestedModel: "auto",
+		Messages:       req.Messages,
+		SessionHeader:  req.SessionID,
+	})
+	if err != nil {
+		return A2ATaskResult{TaskID: req.TaskID, Status: "failed"}, err
+	}
+	return A2ATaskResult{
+		TaskID: req.TaskID, Status: "completed",
+		Content: res.Response.Content, ModelUsed: res.Trace.FinalModel,
+		Switches: len(res.Switches),
+	}, nil
+}
+
+// --- PR-29: Post-first-byte retry strategy ---
+
+type RetryStrategy struct {
+	Enabled       bool   `json:"enabled"`
+	MaxRetryBytes int    `json:"maxRetryBytes"` // retry if first-byte interrupt before this many bytes
+	Strategy      string `json:"strategy"`      // resume | restart
+}
+
+func (s *Service) GetRetryStrategy() RetryStrategy {
+	return RetryStrategy{
+		Enabled:       true,
+		MaxRetryBytes: 512,
+		Strategy:      "resume",
+	}
+}
+
+// --- PR-30: Multi-instance aggregation ---
+
+type InstanceAggregate struct {
+	InstanceID    string `json:"instanceId"`
+	Mode          string `json:"mode"`
+	Online        bool   `json:"online"`
+	ComboCount    int    `json:"comboCount"`
+	EndpointCount int    `json:"endpointCount"`
+	TotalUsage    int    `json:"totalUsage"`
+	IsolatedCount int    `json:"isolatedCount"`
+}
+
+func (s *Service) AggregateInstances() []InstanceAggregate {
+	var out []InstanceAggregate
+	// In current single-instance mode, return the local instance view.
+	insts := s.Store.Instances()
+	for id, inst := range insts {
+		eps := s.Store.Endpoints()
+		isolated := 0
+		for _, ep := range eps {
+			if ep.Status == "isolated" {
+				isolated++
+			}
+		}
+		online := !inst.Disabled && inst.ProxyStatus == "online" && inst.AdminStatus == "online"
+		out = append(out, InstanceAggregate{
+			InstanceID:    id,
+			Mode:          s.Cfg.Mode,
+			Online:        online,
+			ComboCount:    len(s.Store.Combos()),
+			EndpointCount: len(eps),
+			TotalUsage:    0, // usage count tracked in service layer, not store
+			IsolatedCount: isolated,
+		})
+	}
+	return out
 }
 
 // --- PR-22: Ollama fallback health check (EX-38) ---

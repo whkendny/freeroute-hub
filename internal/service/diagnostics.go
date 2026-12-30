@@ -376,11 +376,11 @@ func (s *Service) GenerateSnippet(role domain.Role, in SnippetInput) (SnippetRes
 		res.Snippet = fmt.Sprintf("# $DSH_HOME/cordis.patch.yml（部署级 insert）\nproviders:\n  omniroute:\n    baseURL: %s\n    apiKey: %s\n    api: openai-completions\ncompat:\n  maxTokensField: max_tokens\n  supportsDeveloperRole: false\n  thinkingFormat: deepseek\n  supportsMidConvoToolChanges: true\nreasoningEfforts: [low, medium, high]\nauxiliary-model: %s  # 必须改道到网关",
 			base, keyOrEnv(key), combo.Name)
 	case "feishu":
-		res.Snippet = fmt.Sprintf("# 飞书 aily 企业工作伙伴（P2 公网入口）\nEndpoint : %s/chat/completions\nAPI Key  : %s\n模型 ID  : %s\n能力勾选 : 推理 + 函数调用（同时生效）\n验证方式 : stream = false",
-			base, key, combo.Name)
+		res.Snippet = fmt.Sprintf("# 飞书 aily 企业工作伙伴（PR-26）\n# 1. 企业后台 -> 智能伙伴 -> 模型配置\nEndpoint : %s/v1/chat/completions\nAPI Key  : %s\n模型 ID  : %s\n# 2. 能力勾选 : 推理 + 函数调用（同时生效）\n# 3. 验证 : stream = false（非流式输出）\n# 4. 平台标签 : launch:feishu-aily:<sessionId>\n# 5. Budget Rule : aily-%s 的每日配额",
+			base, key, combo.Name, combo.Name)
 	case "doubao":
-		res.Snippet = fmt.Sprintf("# 豆包工作伙伴（自定义公网 URL 待 P2 实测）\n前置结论 : 自定义公网 URL 是否允许？\n可行 -> %s + 独立虚拟 Key\n不可行 -> 走飞书 aily 企业后台自由地址路径\n平台标签 : launch:doubao:<sessionId>",
-			combo.Name)
+		res.Snippet = fmt.Sprintf("# 豆包工作伙伴（PR-27）\n# 前置结论 : 自定义公网 URL 是否允许？\n# 可行 -> %s/v1/chat/completions + 独立虚拟 Key\n# 不可行 -> 走飞书 aily 企业后台自由地址路径\n# 平台标签 : launch:doubao:<sessionId>\n# 能力收敛 : 推理 + 函数调用（同时勾选）",
+			base)
 	case "agent":
 		res.Snippet = fmt.Sprintf("OPENAI_BASE_URL=%s\nOPENAI_API_KEY=%s\nOPENAI_MODEL=%s\n# Anthropic / Gemini CLI 可换对应协议端点", base, key, combo.Name)
 	}

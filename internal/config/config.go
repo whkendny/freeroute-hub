@@ -30,6 +30,10 @@ type Config struct {
 	BaselineMin      int
 	AuthMode         string
 	LogLevel         string
+	// PR-25: public HTTPS entry
+	TLSCertFile string
+	TLSKeyFile  string
+	PublicURL   string
 }
 
 // Load reads configuration from environment variables and validates it.
@@ -45,6 +49,9 @@ func Load() (Config, error) {
 		CatalogPubKey:    os.Getenv("FR_CATALOG_PUBKEY"),
 		AuthMode:         envOr("FR_AUTH_MODE", "demo"),
 		LogLevel:         envOr("FR_LOG_LEVEL", "info"),
+		TLSCertFile:      os.Getenv("FR_TLS_CERT_FILE"),
+		TLSKeyFile:       os.Getenv("FR_TLS_KEY_FILE"),
+		PublicURL:        os.Getenv("FR_PUBLIC_URL"),
 	}
 	var err error
 	if c.ProbeTimeout, err = envDuration("FR_PROBE_TIMEOUT", 8*time.Second); err != nil {

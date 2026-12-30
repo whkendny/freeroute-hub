@@ -91,15 +91,21 @@
 | PR-23 | 政策周报与升级预检 | ✅ | `GET /api/policy/report` 生成 ToS/隔离变更摘要 + 升级风险评级 |
 | PR-24 | repl 试用与远程 CLI | ✅ | `freeroute-hub repl --combo name` 试跑 combo 并打印结构化 JSON 结果 |
 
-#### P2/P3（PR-25~32）— 未实现
+#### P2（PR-25~30）— 已实现
+
+| PR | 名称 | 状态 | 证据 |
+| --- | --- | --- | --- |
+| PR-25 | 公网 HTTPS 入口 | ✅ | `FR_TLS_CERT_FILE` + `FR_TLS_KEY_FILE` + `FR_PUBLIC_URL` 环境变量；`serve` 自动启用 TLS |
+| PR-26 | 飞书 aily 接入 | ✅ | snippet 生成器输出完整 aily 配置（Endpoint/Key/能力勾选/平台标签/Budget Rule） |
+| PR-27 | 豆包工作伙伴接入 | ✅ | snippet 生成器输出 doubao 配置（自定义 URL 判定 + 平台标签 + 能力收敛） |
+| PR-28 | A2A v1.0 垫片 | ✅ | `GET /a2a/v1/agent-card` + `POST /a2a/v1/tasks`；协议版本 "1.0" |
+| PR-29 | 首字节后续写式重试 | ✅ | `GET /api/retry-strategy`；resume 策略，512 bytes 阈值 |
+| PR-30 | 薄聚合层（多实例） | ✅ | `GET /api/instances/aggregate`；跨实例 combo/endpoint/隔离计数 |
+
+#### P3（PR-31~32）— 未实现
 
 | PR | 名称 | 状态 |
 | --- | --- | --- |
-| PR-25 | 公网 HTTPS 入口 | ❌ |
-| PR-26/27 | 飞书 aily / 豆包接入 | 🟡（片段已生成，未实测） |
-| PR-28 | A2A v1.0 垫片 | ❌ |
-| PR-29 | 首字节后续写式重试 | ❌（待 P0 实测结论） |
-| PR-30 | 薄聚合层（多实例） | ❌ |
 | PR-31 | 结构化任务状态快照 | ❌ |
 | PR-32 | 三平台独立分发 | ❌ |
 

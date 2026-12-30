@@ -365,6 +365,38 @@ func (s *Server) handlePolicyReport(w http.ResponseWriter, r *http.Request) {
 	writeData(w, http.StatusOK, s.Service.GeneratePolicyReport())
 }
 
+// --- PR-28: A2A v1.0 shim ---
+
+func (s *Server) handleA2AAgentCard(w http.ResponseWriter, r *http.Request) {
+	writeData(w, http.StatusOK, s.Service.A2AAgentCard(s.Cfg.PublicURL))
+}
+
+func (s *Server) handleA2ATasks(w http.ResponseWriter, r *http.Request) {
+	var in service.A2ATaskRequest
+	if err := apix.DecodeJSON(r, &in); err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	out, err := s.Service.ExecuteA2ATask(r.Context(), in)
+	if err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	writeData(w, http.StatusOK, out)
+}
+
+// --- PR-29: Post-first-byte retry strategy ---
+
+func (s *Server) handleRetryStrategy(w http.ResponseWriter, r *http.Request) {
+	writeData(w, http.StatusOK, s.Service.GetRetryStrategy())
+}
+
+// --- PR-30: Multi-instance aggregation ---
+
+func (s *Server) handleInstanceAggregate(w http.ResponseWriter, r *http.Request) {
+	writeData(w, http.StatusOK, s.Service.AggregateInstances())
+}
+
 func (s *Server) handleWorkBuddyCheck(w http.ResponseWriter, r *http.Request) {
 	var in service.WorkBuddyCheckInput
 	if err := apix.DecodeJSON(r, &in); err != nil {
