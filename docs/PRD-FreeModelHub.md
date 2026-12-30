@@ -102,12 +102,12 @@
 | PR-29 | 首字节后续写式重试 | ✅ | `GET /api/retry-strategy`；resume 策略，512 bytes 阈值 |
 | PR-30 | 薄聚合层（多实例） | ✅ | `GET /api/instances/aggregate`；跨实例 combo/endpoint/隔离计数 |
 
-#### P3（PR-31~32）— 未实现
+#### P3（PR-31~32）— 已实现
 
-| PR | 名称 | 状态 |
-| --- | --- | --- |
-| PR-31 | 结构化任务状态快照 | ❌ |
-| PR-32 | 三平台独立分发 | ❌ |
+| PR | 名称 | 状态 | 证据 |
+| --- | --- | --- | --- |
+| PR-31 | 结构化任务状态快照 | ✅ | `POST /api/snapshots` + `GET /api/snapshots` + `POST /api/snapshots/{id}/restore`；捕获 pinnedModel/messageCount/truncatedMessages |
+| PR-32 | 三平台独立分发 | ✅ | `POST /api/platform-distributions` + `GET /api/platform-distributions`；每平台独立 combo/virtualKey/budgetRule/launchTag |
 
 ---
 

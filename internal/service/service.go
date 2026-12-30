@@ -43,8 +43,10 @@ type Service struct {
 	audits          []AuditEntry
 	alerts          []Alert
 	now             func() time.Time
-	sessionStickies map[string]sessionSticky // PR-13 LKGP sticky sessions
-	shareLinks      []ShareLink              // PR-19 read-only share links
+	sessionStickies map[string]sessionSticky        // PR-13 LKGP sticky sessions
+	shareLinks      []ShareLink                     // PR-19 read-only share links
+	taskSnapshots   []TaskSnapshot                  // PR-31 task state snapshots
+	platformDists   map[string]PlatformDistribution // PR-32
 }
 
 func New(cfg config.Config, s store.Store, a provider.Adapter) *Service {
@@ -53,6 +55,7 @@ func New(cfg config.Config, s store.Store, a provider.Adapter) *Service {
 		Router:          router.New(cfg, s, a),
 		now:             time.Now,
 		sessionStickies: make(map[string]sessionSticky),
+		platformDists:   make(map[string]PlatformDistribution),
 	}
 	// Wire LKGP session affinity hooks into the router (PR-13).
 	svc.Router.SessionStickyFn = func(sessionKey string) string {

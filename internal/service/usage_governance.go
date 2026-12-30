@@ -488,6 +488,118 @@ func (s *Service) AggregateInstances() []InstanceAggregate {
 	return out
 }
 
+// --- PR-31: Structured task state snapshot ---
+
+type TaskSnapshot struct {
+	ID                string    `json:"id"`
+	SessionKey        string    `json:"sessionKey"`
+	ComboName         string    `json:"comboName"`
+	PinnedModel       string    `json:"pinnedModel,omitempty"`
+	MessageCount      int       `json:"messageCount"`
+	TruncatedMessages int       `json:"truncatedMessages"`
+	HandoffChars      int       `json:"handoffChars"`
+	Status            string    `json:"status"` // active | interrupted | recovered
+	CreatedAt         time.Time `json:"createdAt"`
+	UpdatedAt         time.Time `json:"updatedAt"`
+}
+
+func (s *Service) SaveSnapshot(role domain.Role, sessionKey, comboName string) (TaskSnapshot, error) {
+	if err := s.requireRole(role, domain.RoleMember); err != nil {
+		return TaskSnapshot{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	snap := TaskSnapshot{
+		ID:         fmt.Sprintf("snap-%d", s.Now().UnixNano()),
+		SessionKey: sessionKey,
+		ComboName:  comboName,
+		Status:     "active",
+		CreatedAt:  s.Now(),
+		UpdatedAt:  s.Now(),
+	}
+	// Capture pinned model if session sticky exists
+	if st, ok := s.sessionStickies[sessionKey]; ok {
+		snap.PinnedModel = st.ModelID
+	}
+	s.taskSnapshots = append(s.taskSnapshots, snap)
+	s.audit(string(role), "snapshot_saved", snap.ID, sessionKey)
+	return snap, nil
+}
+
+func (s *Service) ListSnapshots() []TaskSnapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := append([]TaskSnapshot(nil), s.taskSnapshots...)
+	// Reverse: newest first
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out
+}
+
+func (s *Service) RestoreSnapshot(role domain.Role, snapID string) (TaskSnapshot, error) {
+	if err := s.requireRole(role, domain.RoleMember); err != nil {
+		return TaskSnapshot{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.taskSnapshots {
+		if s.taskSnapshots[i].ID == snapID {
+			s.taskSnapshots[i].Status = "recovered"
+			s.taskSnapshots[i].UpdatedAt = s.Now()
+			s.audit(string(role), "snapshot_restored", snapID, s.taskSnapshots[i].SessionKey)
+			return s.taskSnapshots[i], nil
+		}
+	}
+	return TaskSnapshot{}, apix.NewError(apix.NotFound, "快照不存在", 404)
+}
+
+// --- PR-32: Three-platform independent distribution ---
+
+type PlatformDistribution struct {
+	Platform     string `json:"platform"` // workbuddy | feishu-aily | doubao
+	ComboName    string `json:"comboName"`
+	VirtualKey   string `json:"virtualKey"`
+	BudgetRuleID string `json:"budgetRuleId"`
+	LaunchTag    string `json:"launchTag"`
+	Independent  bool   `json:"independent"` // not sharing global combo
+}
+
+func (s *Service) ConfigurePlatformDistribution(role domain.Role, dist PlatformDistribution) (PlatformDistribution, error) {
+	if err := s.requireRole(role, domain.RoleAdmin); err != nil {
+		return PlatformDistribution{}, err
+	}
+	if dist.Platform == "" || dist.ComboName == "" {
+		return PlatformDistribution{}, apix.NewError(apix.ConfigInvalid, "platform 和 comboName 必填", 400)
+	}
+	if dist.VirtualKey == "" {
+		dist.VirtualKey = fmt.Sprintf("olx_%d", s.Now().UnixNano())
+	}
+	if dist.BudgetRuleID == "" {
+		dist.BudgetRuleID = "budget-" + dist.Platform
+	}
+	if dist.LaunchTag == "" {
+		dist.LaunchTag = fmt.Sprintf("launch:%s:<sessionId>", dist.Platform)
+	}
+	dist.Independent = true
+	s.mu.Lock()
+	s.platformDists[dist.Platform] = dist
+	s.mu.Unlock()
+	s.audit(string(role), "platform_distribution_configured", dist.Platform, dist.ComboName)
+	return dist, nil
+}
+
+func (s *Service) ListPlatformDistributions() []PlatformDistribution {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []PlatformDistribution
+	for _, d := range s.platformDists {
+		out = append(out, d)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Platform < out[j].Platform })
+	return out
+}
+
 // --- PR-22: Ollama fallback health check (EX-38) ---
 
 type OllamaStatus struct {

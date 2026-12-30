@@ -397,6 +397,59 @@ func (s *Server) handleInstanceAggregate(w http.ResponseWriter, r *http.Request)
 	writeData(w, http.StatusOK, s.Service.AggregateInstances())
 }
 
+// --- PR-31: Task state snapshots ---
+
+func (s *Server) handleSaveSnapshot(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		SessionKey string `json:"sessionKey"`
+		ComboName  string `json:"comboName"`
+	}
+	if err := apix.DecodeJSON(r, &in); err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	out, err := s.Service.SaveSnapshot(role(r), in.SessionKey, in.ComboName)
+	if err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	writeData(w, http.StatusOK, out)
+}
+
+func (s *Server) handleListSnapshots(w http.ResponseWriter, r *http.Request) {
+	writeData(w, http.StatusOK, s.Service.ListSnapshots())
+}
+
+func (s *Server) handleRestoreSnapshot(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	out, err := s.Service.RestoreSnapshot(role(r), id)
+	if err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	writeData(w, http.StatusOK, out)
+}
+
+// --- PR-32: Platform distribution ---
+
+func (s *Server) handleConfigPlatformDist(w http.ResponseWriter, r *http.Request) {
+	var in service.PlatformDistribution
+	if err := apix.DecodeJSON(r, &in); err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	out, err := s.Service.ConfigurePlatformDistribution(role(r), in)
+	if err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	writeData(w, http.StatusOK, out)
+}
+
+func (s *Server) handleListPlatformDist(w http.ResponseWriter, r *http.Request) {
+	writeData(w, http.StatusOK, s.Service.ListPlatformDistributions())
+}
+
 func (s *Server) handleWorkBuddyCheck(w http.ResponseWriter, r *http.Request) {
 	var in service.WorkBuddyCheckInput
 	if err := apix.DecodeJSON(r, &in); err != nil {
