@@ -330,6 +330,41 @@ func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
 	writeData(w, http.StatusOK, s.Service.UsageView())
 }
 
+func (s *Server) handleExportAuditCSV(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", "attachment; filename=audit.csv")
+	w.Write([]byte(s.Service.ExportAuditCSV()))
+}
+
+func (s *Server) handleCreateShareLink(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Scope    string `json:"scope"`
+		TTLHours int    `json:"ttlHours"`
+	}
+	if err := apix.DecodeJSON(r, &in); err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	out, err := s.Service.CreateShareLink(role(r), in.Scope, in.TTLHours)
+	if err != nil {
+		apix.WriteError(w, err)
+		return
+	}
+	writeData(w, http.StatusOK, out)
+}
+
+func (s *Server) handleListShareLinks(w http.ResponseWriter, r *http.Request) {
+	writeData(w, http.StatusOK, s.Service.ListShareLinks())
+}
+
+func (s *Server) handleOllamaStatus(w http.ResponseWriter, r *http.Request) {
+	writeData(w, http.StatusOK, s.Service.CheckOllama())
+}
+
+func (s *Server) handlePolicyReport(w http.ResponseWriter, r *http.Request) {
+	writeData(w, http.StatusOK, s.Service.GeneratePolicyReport())
+}
+
 func (s *Server) handleWorkBuddyCheck(w http.ResponseWriter, r *http.Request) {
 	var in service.WorkBuddyCheckInput
 	if err := apix.DecodeJSON(r, &in); err != nil {

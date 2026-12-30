@@ -44,6 +44,7 @@ type Service struct {
 	alerts          []Alert
 	now             func() time.Time
 	sessionStickies map[string]sessionSticky // PR-13 LKGP sticky sessions
+	shareLinks      []ShareLink              // PR-19 read-only share links
 }
 
 func New(cfg config.Config, s store.Store, a provider.Adapter) *Service {
@@ -86,6 +87,64 @@ func (s *Service) Audits() []AuditEntry {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]AuditEntry(nil), s.audits...)
+}
+
+// ExportAuditCSV returns audit log as CSV content (PR-19).
+func (s *Service) ExportAuditCSV() string {
+	audits := s.Audits()
+	var b strings.Builder
+	b.WriteString("actor,action,target,detail,createdAt\n")
+	for _, a := range audits {
+		fmt.Fprintf(&b, "%s,%s,%s,%s,%s\n",
+			csvEscape(a.Actor), csvEscape(a.Action), csvEscape(a.Target),
+			csvEscape(a.Detail), a.CreatedAt.Format(time.RFC3339))
+	}
+	return b.String()
+}
+
+func csvEscape(v string) string {
+	if strings.ContainsAny(v, ",\"\n") {
+		return "\"" + strings.ReplaceAll(v, "\"", "\"\"") + "\""
+	}
+	return v
+}
+
+// --- PR-19: Read-only share link ---
+
+type ShareLink struct {
+	Token     string    `json:"token"`
+	Scope     string    `json:"scope"` // overview | traces | usage
+	CreatedBy string    `json:"createdBy"`
+	ExpiresAt time.Time `json:"expiresAt"`
+	Active    bool      `json:"active"`
+}
+
+func (s *Service) CreateShareLink(role domain.Role, scope string, ttlHours int) (ShareLink, error) {
+	if err := s.requireRole(role, domain.RoleAdmin); err != nil {
+		return ShareLink{}, err
+	}
+	if scope == "" {
+		scope = "overview"
+	}
+	if ttlHours <= 0 {
+		ttlHours = 72
+	}
+	token := fmt.Sprintf("share-%d", s.Now().UnixNano())
+	link := ShareLink{
+		Token: token, Scope: scope, CreatedBy: string(role),
+		ExpiresAt: s.Now().Add(time.Duration(ttlHours) * time.Hour), Active: true,
+	}
+	s.mu.Lock()
+	s.shareLinks = append(s.shareLinks, link)
+	s.mu.Unlock()
+	s.audit(string(role), "share_link_created", token, scope)
+	return link, nil
+}
+
+func (s *Service) ListShareLinks() []ShareLink {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]ShareLink(nil), s.shareLinks...)
 }
 
 func (s *Service) Alerts() []Alert {

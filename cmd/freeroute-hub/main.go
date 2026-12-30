@@ -19,6 +19,7 @@ import (
 	"freeroute-hub/internal/domain"
 	"freeroute-hub/internal/httpapi"
 	"freeroute-hub/internal/provider"
+	"freeroute-hub/internal/router"
 	"freeroute-hub/internal/service"
 	"freeroute-hub/internal/store"
 )
@@ -79,6 +80,21 @@ func main() {
 			return
 		}
 		printEnvelope(res, 0)
+	case "launch":
+		fs := flag.NewFlagSet("launch", flag.ExitOnError)
+		port := fs.String("port", "20128", "本地代理端口")
+		_ = fs.Parse(os.Args[2:])
+		if len(fs.Args()) == 0 {
+			fmt.Fprintln(os.Stderr, "用法: freeroute-hub launch <dsh|modelscope|ollama> [--port port]")
+			os.Exit(2)
+		}
+		target := fs.Args()[0]
+		printLaunchSpec(target, cfg, *port)
+	case "repl":
+		fs := flag.NewFlagSet("repl", flag.ExitOnError)
+		combo := fs.String("combo", "workbuddy", "目标 combo")
+		_ = fs.Parse(os.Args[2:])
+		runRepl(app, *combo)
 	case "version":
 		fmt.Println(httpapi.AppVersion)
 	default:
@@ -190,7 +206,73 @@ func usage() {
   baseline               输出 PR-10 实测基线表
   snippet --client workbuddy|dsh|... --combo name [--reveal]   生成配置片段（PR-07）
   probe [--instance id]  双通道探活（PR-01）
+  launch <dsh|modelscope|ollama> [--port port]   生成启动指令（PR-20）
+  repl [--combo name]    试跑 combo 并打印结果（PR-24）
   version                输出版本
 
 配置: 参见 .env.example（FR_MODE=sandbox 可零 Key 跑通全链路）`)
+}
+
+// printLaunchSpec outputs the launch command for a target platform (PR-20).
+func printLaunchSpec(target string, cfg config.Config, port string) {
+	baseURL := cfg.BaseURL
+	if baseURL == "" {
+		baseURL = "http://127.0.0.1:" + port
+	}
+	switch target {
+	case "dsh":
+		fmt.Printf("# dsh (DeepSeek Harness) 原生接入（PR-20）\n")
+		fmt.Printf("export DSH_HOME=$HOME/.dsh\n")
+		fmt.Printf("cat >> $DSH_HOME/cordis.patch.yml << 'EOF'\n")
+		fmt.Printf("llmProvider:\n")
+		fmt.Printf("  baseUrl: %s\n", baseURL)
+		fmt.Printf("  apiKey: %s\n", cfg.ProxyKey)
+		fmt.Printf("compat:\n")
+		fmt.Printf("  maxTokensField: max_tokens\n")
+		fmt.Printf("  supportsDeveloperRole: false\n")
+		fmt.Printf("  thinkingFormat: deepseek\n")
+		fmt.Printf("  supportsMidConvoToolChanges: true\n")
+		fmt.Printf("reasoningEfforts: medium\n")
+		fmt.Printf("auxiliaryModel: %s\n", cfg.BaseURL+"/v1")
+		fmt.Printf("EOF\n")
+		fmt.Printf("# 启动: dsh --launch\n")
+		fmt.Printf("# 验证: curl -H 'x-deepseek-harness-session-id: test-123' %s/v1/chat/completions\n", baseURL)
+	case "modelscope":
+		fmt.Printf("# ModelScope 直连（PR-20）\n")
+		fmt.Printf("export MODELSCOPE_API_KEY=<your-key>\n")
+		fmt.Printf("export MODELSCOPE_BASE_URL=%s\n", baseURL)
+		fmt.Printf("# dsh 启动: dsh --provider modelscope\n")
+	case "ollama":
+		fmt.Printf("# Ollama 本地兜底（PR-22）\n")
+		fmt.Printf("ollama pull qwen3:14b\n")
+		fmt.Printf("ollama serve &\n")
+		fmt.Printf("# 验证: curl %s/api/tags\n", baseURL)
+	default:
+		fmt.Fprintf(os.Stderr, "未知目标: %s（可选: dsh | modelscope | ollama）\n", target)
+		os.Exit(2)
+	}
+}
+
+// runRepl runs a test request through the router and prints the result (PR-24).
+func runRepl(app appBundle, comboName string) {
+	res, err := app.Service.Router.Execute(context.Background(), router.RouteRequest{
+		RequestID:      "repl-" + fmt.Sprint(time.Now().UnixNano()),
+		ClientPlatform: "repl",
+		RequestedModel: comboName,
+		Messages:       []provider.Message{{Role: "user", Content: "repl 试跑: 请回复 OK"}},
+	})
+	if err != nil {
+		printError(err)
+		return
+	}
+	out := map[string]any{
+		"finalModel":    res.Trace.FinalModel,
+		"finalProvider": res.Trace.FinalProvider,
+		"status":        res.Trace.Status,
+		"hops":          len(res.Trace.Hops),
+		"switches":      len(res.Switches),
+		"latencyMs":     res.Trace.TotalLatencyMs,
+		"response":      res.Response.Content,
+	}
+	printEnvelope(out, 0)
 }

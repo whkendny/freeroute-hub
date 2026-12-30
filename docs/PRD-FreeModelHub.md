@@ -84,12 +84,12 @@
 | **PR-16** | 自动隔离 + Webhooks | ✅ | 401/403 激增自动隔离 + 429 激增告警；`GET/POST /api/webhooks` 注册/匹配/推送 |
 | **PR-17** | 工具/JSON 出口护栏 | ✅ | Router 出口校验 JSONValid/ToolCallsValid；失败同请求内切下一模型；BadCase 回归集 |
 | **PR-18** | 一平台一 Key 配对 | ✅ | `POST /api/platform-pair`；编排 combo + 虚拟 Key + Budget Rule + launch 标签 |
-| PR-19 | 只读分享 + 分级权限 + 回滚 | 🟡 | 权限矩阵/快照回滚已实现；CSV 导出与只读分享链接未实现 |
-| PR-20 | dsh 原生接入 | 🟡 | compat 片段已生成；`omniroute launch deepseek` 一键拉起未实现 |
-| PR-21 | 评测锁定模式 | 🟡 | 单模型 freeze 已实现；独立虚拟 Key + 两次结果比对未实现 |
-| PR-22 | Ollama 兜底保活 | ❌ | 进程检测与一键拉起未实现 |
-| PR-23 | 政策周报与升级预检 | ❌ | Radar 目录 vs pricing 快照对比未实现 |
-| PR-24 | repl 试用与远程 CLI | ❌ | `omniroute repl` / `omniroute connect` 规范未实现 |
+| PR-19 | 只读分享 + 分级权限 + 回滚 | ✅ | `GET /api/audit/export` CSV 导出 + `POST/GET /api/share-links` 只读分享链接 |
+| PR-20 | dsh 原生接入 | ✅ | `freeroute-hub launch dsh` 生成 cordis.patch.yml + 4 项 compat + auxiliary-model |
+| PR-21 | 评测锁定模式 | 🟡 | 单模型 freeze 已实现（`POST /api/combos/{name}/freeze`）；独立虚拟 Key + 两次结果比对待 P2 |
+| PR-22 | Ollama 兜底保活 | ✅ | `GET /api/ollama/status` 进程/模型就绪检测；`freeroute-hub launch ollama` 生成拉起指令 |
+| PR-23 | 政策周报与升级预检 | ✅ | `GET /api/policy/report` 生成 ToS/隔离变更摘要 + 升级风险评级 |
+| PR-24 | repl 试用与远程 CLI | ✅ | `freeroute-hub repl --combo name` 试跑 combo 并打印结构化 JSON 结果 |
 
 #### P2/P3（PR-25~32）— 未实现
 

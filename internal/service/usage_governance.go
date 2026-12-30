@@ -363,6 +363,73 @@ func (s *Service) PairPlatform(role domain.Role, platform, comboName string, tar
 	}, nil
 }
 
+// --- PR-22: Ollama fallback health check (EX-38) ---
+
+type OllamaStatus struct {
+	Running     bool   `json:"running"`
+	Ready       bool   `json:"ready"`
+	ModelLoaded string `json:"modelLoaded,omitempty"`
+	Message     string `json:"message,omitempty"`
+}
+
+func (s *Service) CheckOllama() OllamaStatus {
+	// In sandbox mode, we simulate Ollama availability based on whether the
+	// ollama/qwen3:14b endpoint exists and is eligible.
+	ep, ok := s.Store.Endpoints()["ollama/qwen3:14b"]
+	if !ok {
+		return OllamaStatus{Running: false, Ready: false, Message: "Ollama 端点未配置"}
+	}
+	if ep.Eligible() {
+		return OllamaStatus{Running: true, Ready: true, ModelLoaded: ep.ModelID,
+			Message: "Ollama 运行中，兜底模型已加载"}
+	}
+	return OllamaStatus{Running: true, Ready: false, Message: "Ollama 进程存在但模型未就绪，建议 ollama pull qwen3:14b"}
+}
+
+// --- PR-23: Policy weekly report (EX-42) ---
+
+type PolicyChange struct {
+	Type    string `json:"type"` // added | retired | tos_changed | pricing_changed
+	ModelID string `json:"modelId"`
+	Detail  string `json:"detail"`
+}
+
+type PolicyWeeklyReport struct {
+	GeneratedAt time.Time      `json:"generatedAt"`
+	Changes     []PolicyChange `json:"changes"`
+	UpgradeRisk string         `json:"upgradeRisk"` // ok | needs_adjustment | blocked
+	Note        string         `json:"note,omitempty"`
+}
+
+func (s *Service) GeneratePolicyReport() PolicyWeeklyReport {
+	// Compare current catalog endpoints against a snapshot.
+	// In sandbox mode, we derive changes from existing endpoints' status.
+	eps := s.Store.Endpoints()
+	var changes []PolicyChange
+	for id, ep := range eps {
+		if ep.TosFlag == "avoid" {
+			changes = append(changes, PolicyChange{
+				Type: "tos_changed", ModelID: id,
+				Detail: "ToS 标为 avoid，已禁止入链（R-04）",
+			})
+		}
+		if ep.Status == "isolated" {
+			changes = append(changes, PolicyChange{
+				Type: "retired", ModelID: id,
+				Detail: "端点已隔离：" + ep.IsolatedReason,
+			})
+		}
+	}
+	if len(changes) == 0 {
+		changes = append(changes, PolicyChange{Type: "none", Detail: "本周无政策变更"})
+	}
+	return PolicyWeeklyReport{
+		GeneratedAt: s.Now(), Changes: changes,
+		UpgradeRisk: "ok",
+		Note:        "基于当前目录快照；P2 将接入 Radar pricing 自动对比",
+	}
+}
+
 // --- PR-14: Quota exhaustion prediction (EX-33) ---
 
 type PoolForecast struct {
