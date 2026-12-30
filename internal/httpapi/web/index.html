@@ -76,13 +76,19 @@
           </div>
           <div class="card"><h2>配置快照 <span class="hint">变更前生成 · 一键回滚（R-09）</span></h2><div id="snapshotList"></div></div>
         </div>
+        <div class="card"><h2>场景化模板库 <span class="hint">PR-11 一键应用</span></h2>
+          <div class="row wrap" id="templateList"></div>
+        </div>
       </section>
 
       <section class="page" id="p-timeline">
         <div class="page-head"><div><h1>切换解释</h1><p>为什么换 · 首字节前后 · 上下文接续（PR-04/08）</p></div>
           <div class="row"><button class="btn" onclick="loadTimeline()">刷新</button></div>
         </div>
-        <div class="card"><h2>切换事件 <span class="hint">仅展示可验证依据，不给伪精确置信度</span></h2>
+        <div class="card" id="sessionStickyBar" style="display:none"><h2>会话亲和 <span class="hint">PR-13 LKGP</span></h2>
+          <div id="sessionStickyContent"></div>
+        </div>
+        <div class="card"><h2>切换事件 <span class="hint">PR-12 卡片式展开</span></h2>
           <div class="row"><label>筛选<select id="triggerFilter" onchange="renderTimeline()">
             <option value="all">全部</option><option value="proactive_headroom">余量预警</option>
             <option value="429">429</option><option value="midstream">首字节后中断</option>
@@ -95,6 +101,8 @@
         <div class="page-head"><div><h1>用量与额度</h1><p>按实际应答模型归因 · 免费池去重（NFR-03/R-06）</p></div>
           <div class="row"><button class="btn" onclick="loadUsage()">刷新</button></div>
         </div>
+        <div class="card"><h2>触顶预测 <span class="hint">PR-14 滚动速率估算</span></h2><div id="forecastBox"><p class="note">加载中…</p></div></div>
+        <div class="card"><h2>模型健康分 <span class="hint">PR-15 70%成功率+30%延迟</span></h2><div id="modelHealthBox"><p class="note">加载中…</p></div></div>
         <div class="card"><h2>实际应答模型归因 <span class="hint" id="usageSource"></span></h2><div id="attributionTable"></div><p class="note" id="usageNote"></p></div>
         <div class="card"><h2>今日池去重余量 <span class="hint">同池多模型只扣一次</span></h2><div id="poolTable"></div></div>
       </section>
@@ -120,11 +128,37 @@
           </div>
           <div class="card"><h2>配置片段 <span class="hint">Key 默认脱敏</span></h2><pre id="snippet"></pre></div>
         </div>
+        <div class="card"><h2>一平台一 Key 配对向导 <span class="hint">PR-18 自动生成虚拟 Key + Budget Rule</span></h2>
+          <div class="row wrap">
+            <select id="pairPlatform"><option value="workbuddy">WorkBuddy</option><option value="feishu-aily">飞书 aily</option><option value="doubao">豆包</option></select>
+            <button class="btn primary admin-only" onclick="doPlatformPair()">生成配对</button>
+          </div>
+          <div id="pairResult" style="margin-top:10px"></div>
+        </div>
       </section>
 
       <section class="page" id="p-governance">
         <div class="page-head"><div><h1>治理与安全</h1><p>误计费自动隔离 · 审计 · 权限矩阵（PR-09/R-04/R-10）</p></div>
-          <div class="row"><button class="btn" onclick="loadGovernance()">刷新</button></div>
+          <div class="row">
+            <button class="btn" onclick="loadGovernance()">刷新</button>
+            <a class="btn" href="/api/audit/export" download>导出 CSV</a>
+          </div>
+        </div>
+        <div class="grid cols-3">
+          <div class="card"><h2>Webhooks <span class="hint">PR-16</span></h2>
+            <div class="row"><input id="whUrl" placeholder="https://.../webhook" style="flex:1"><button class="btn sm admin-only" onclick="addWebhook()">注册</button></div>
+            <div id="webhookList" style="margin-top:8px"></div>
+          </div>
+          <div class="card"><h2>Ollama 保活 <span class="hint">PR-22</span></h2><div id="ollamaBox"><p class="note">加载中…</p></div></div>
+          <div class="card"><h2>政策周报 <span class="hint">PR-23</span></h2><div id="policyBox"><p class="note">加载中…</p></div></div>
+        </div>
+        <div class="card"><h2>只读分享链接 <span class="hint">PR-19</span></h2>
+          <div class="row wrap">
+            <select id="shareScope"><option value="overview">总览</option><option value="traces">切换解释</option><option value="usage">用量</option></select>
+            <select id="shareTTL"><option value="24">24h</option><option value="72" selected>72h</option><option value="168">7天</option></select>
+            <button class="btn sm admin-only" onclick="createShareLink()">生成链接</button>
+          </div>
+          <div id="shareList" style="margin-top:8px"></div>
         </div>
         <div class="grid cols-2">
           <div class="card"><h2>隔离队列 <span class="hint">恢复仅 Admin，需重过余额对账</span></h2><div id="isolatedList"></div></div>

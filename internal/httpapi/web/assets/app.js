@@ -1,4 +1,4 @@
-const state = {role:'Admin', locked:false, combos:[], snapshots:[], endpoints:[], instances:[], traces:[], events:[], usage:null, pools:[], isolations:[], audits:[], alerts:[], report:null, baseline:null, draft:[], comboName:'workbuddy', client:'workbuddy'};
+const state = {role:'Admin', locked:false, combos:[], snapshots:[], endpoints:[], instances:[], traces:[], events:[], usage:null, pools:[], isolations:[], audits:[], alerts:[], report:null, baseline:null, draft:[], comboName:'workbuddy', client:'workbuddy', forecast:null, modelHealth:[], sessionSticky:null, switchCards:[], comboTemplates:[], webhooks:[], ollama:null, policy:null, shareLinks:[]};
 
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');clearTimeout(window._tt);window._tt=setTimeout(()=>t.classList.remove('show'),3200)}
@@ -188,12 +188,144 @@ async function loadBaseline(){try{const d=await api('/api/baseline');state.basel
 
 function refreshPage(p){
   if(p==='overview')loadOverview();
-  else if(p==='combos'){loadComboDraft();renderSnapshots()}
-  else if(p==='timeline')loadTimeline();
-  else if(p==='usage')loadUsage();
+  else if(p==='combos'){loadComboDraft();renderSnapshots();loadComboTemplates()}
+  else if(p==='timeline'){loadTimeline();loadSessionSticky();loadSwitchCards()}
+  else if(p==='usage'){loadUsage();loadForecast();loadModelHealth()}
   else if(p==='connect')renderClient();
-  else if(p==='governance')loadGovernance();
+  else if(p==='governance'){loadGovernance();loadWebhooks();loadOllama();loadPolicy();loadShareLinks()}
   else if(p==='doctor'){loadBaseline();renderClient()}
+}
+
+// ===== Wave1: High-value UI =====
+
+async function loadForecast(){
+  try{const d=await api('/api/forecast');state.forecast=d;
+    const box=document.getElementById('forecastBox');
+    if(!d||!d.pools||!d.pools.length){box.innerHTML='<p class="note">暂无额度池数据</p>';return}
+    box.innerHTML=d.pools.map(p=>{
+      const hrs=p.hoursToExhaust||((p.estimatedTopAt&&p.ratePerHour>0)?0:null);
+      const urgent=hrs&&hrs<6?'b-red':hrs&&hrs<24?'b-amber':'b-green';
+      return `<div class="note" style="margin-bottom:6px">• <b>${esc(p.poolName||p.name)}</b>：剩余 <b>${(p.remainingTokens/1e6).toFixed(1)}M</b> tokens · 预计 <span class="badge ${urgent}">${hrs? hrs.toFixed(1)+'h 后触顶':(p.warning?'充足':'—')}</span>${p.warning?' <span class="note">('+esc(p.warning)+')</span>':''}</div>`;
+    }).join('');
+  }catch(e){document.getElementById('forecastBox').innerHTML='<p class="note">触顶预测不可用</p>'}
+}
+
+async function loadModelHealth(){
+  try{const d=await api('/api/model-health');state.modelHealth=d.models||d||[];
+    const box=document.getElementById('modelHealthBox');
+    const list=Array.isArray(d)?d:(d.models||[]);
+    if(!list.length){box.innerHTML='<p class="note">暂无健康分数据</p>';return}
+    box.innerHTML='<div class="row wrap">'+list.filter(m=>(m.samples||0)>0).map(m=>{
+      const score=m.healthScore??m.score??0;
+      const cls=score>=70?'b-green':score>=50?'b-amber':'b-red';
+      const deg=m.status==='degraded'?' <span class="badge b-amber">已降权</span>':'';
+      return `<div style="min-width:180px;margin-bottom:8px"><b>${esc(m.modelId)}</b>${deg}<br><span class="badge ${cls}">${score.toFixed(0)} 分</span> <span class="note">成功率 ${((m.successRate||0)*100).toFixed(0)}% · ${m.samples||0} 样本</span></div>`;
+    }).join('')||'<p class="note">暂无已采样模型</p>'+'</div>';
+  }catch(e){document.getElementById('modelHealthBox').innerHTML='<p class="note">健康分不可用</p>'}
+}
+
+async function loadSessionSticky(){
+  try{const key=state.events[0]?.sessionKey||'default';
+    const d=await api('/api/sessions/'+encodeURIComponent(key));state.sessionSticky=d;
+    const bar=document.getElementById('sessionStickyBar');
+    if(!d||!d.pinnedModel){bar.style.display='none';return}
+    bar.style.display='block';
+    document.getElementById('sessionStickyContent').innerHTML=`
+      <div class="row wrap">
+        <span class="note">Session: <code>${esc(d.sessionKey||key)}</code></span>
+        <span class="badge b-green">锁定模型: ${esc(d.pinnedModel)}</span>
+        <span class="note">剩余粘性: ${d.ttlSeconds? d.ttlSeconds+'s':'—'}</span>
+        <button class="btn sm admin-only" onclick="fixedRerun()">一键固定重跑</button>
+      </div>`;
+  }catch(e){document.getElementById('sessionStickyBar').style.display='none'}
+}
+
+async function fixedRerun(){
+  try{await api('/api/sessions/fixed-rerun',{method:'POST',body:JSON.stringify({sessionKey:state.sessionSticky?.sessionKey||'default',comboName:state.comboName})});toast('已固定重跑：下一轮强制走锁定模型');await loadSessionSticky()}catch(e){toast('固定重跑失败：'+e.message)}
+}
+
+async function loadSwitchCards(){
+  try{const d=await api('/api/switch-cards');state.switchCards=d.cards||d||[];
+    const list=state.switchCards;
+    if(!list.length)return;
+    // Enhance timeline items with card data
+    const existing=document.querySelectorAll('#tlList .tl-item');
+    existing.forEach((el,i)=>{
+      const card=list[i];
+      if(card){el.querySelector('.detail').innerHTML=`<div class="kv">
+        <span>评分因子</span><span><code>${esc(JSON.stringify(card.scoreFactors||{}))}</code></span>
+        <span>交接字符</span><span>${card.handoffChars||0} 字符 / 截断 ${card.truncatedMessages||0} 条</span>
+        <span>归因口径</span><span>X-OmniRoute-Model · 仅计 1 次请求</span></div>`;
+      }
+    });
+  }catch(e){}
+}
+
+async function loadComboTemplates(){
+  try{const d=await api('/api/combo-templates');state.comboTemplates=d.templates||d||[];
+    const list=state.comboTemplates;
+    document.getElementById('templateList').innerHTML=list.map(t=>
+      `<div class="card" style="flex:1;min-width:200px;padding:10px"><b>${esc(t.name)}</b><div class="note">${esc(t.description||'')}</div><button class="btn sm admin-only lock-blocked" style="margin-top:6px" onclick="applyComboTemplate('${esc(t.name)}')">应用此模板</button></div>`
+    ).join('')||'<p class="note">暂无模板</p>';
+  }catch(e){document.getElementById('templateList').innerHTML='<p class="note">模板库不可用</p>'}
+}
+
+async function applyComboTemplate(name){
+  try{const d=await api('/api/combo-templates/apply',{method:'POST',body:JSON.stringify({templateName:name,comboName:state.comboName})});toast('已应用模板：'+name);await loadAll()}catch(e){toast('应用失败：'+e.message)}
+}
+
+// ===== Wave2: Governance closure UI =====
+
+async function loadWebhooks(){
+  try{const d=await api('/api/webhooks');state.webhooks=d.webhooks||d||[];
+    document.getElementById('webhookList').innerHTML=state.webhooks.length?
+      state.webhooks.map(w=>`<div class="note">• <code>${esc(w.url)}</code> <span class="badge ${w.active?'b-green':'b-gray'}">${w.active?'启用':'停用'}</span></div>`).join(''):'<p class="note">暂无 Webhook 注册</p>';
+  }catch(e){document.getElementById('webhookList').innerHTML='<p class="note">Webhook 列表不可用</p>'}
+}
+
+async function addWebhook(){
+  const url=document.getElementById('whUrl').value.trim();
+  if(!url){toast('请输入 Webhook URL');return}
+  try{await api('/api/webhooks',{method:'POST',body:JSON.stringify({url,events:['connectionauth_failed','quota_exhausted','billing_isolated']})});toast('Webhook 已注册');document.getElementById('whUrl').value='';await loadWebhooks()}catch(e){toast('注册失败：'+e.message)}
+}
+
+async function loadOllama(){
+  try{const d=await api('/api/ollama/status');state.ollama=d;
+    const box=document.getElementById('ollamaBox');
+    const cls=d.ready?'b-green':d.running?'b-amber':'b-red';
+    box.innerHTML=`<div class="note"><span class="badge ${cls}">${d.ready?'已就绪':d.running?'运行中/未就绪':'未运行'}</span> ${esc(d.message||'')}${d.modelLoaded?'<br>模型: <code>'+esc(d.modelLoaded)+'</code>':''}</div>`;
+  }catch(e){document.getElementById('ollamaBox').innerHTML='<p class="note">Ollama 状态不可用</p>'}
+}
+
+async function loadPolicy(){
+  try{const d=await api('/api/policy/report');state.policy=d;
+    const box=document.getElementById('policyBox');
+    if(!d||!d.changes){box.innerHTML='<p class="note">无数据</p>';return}
+    const riskCls=d.upgradeRisk==='ok'?'b-green':d.upgradeRisk==='needs_adjustment'?'b-amber':'b-red';
+    box.innerHTML=`<div class="note">风险评级: <span class="badge ${riskCls}">${esc(d.upgradeRisk)}</span></div>`+
+      d.changes.slice(0,5).map(c=>`<div class="note">• <b>${esc(c.type)}</b> ${esc(c.modelID||'')} — ${esc(c.detail)}</div>`).join('');
+  }catch(e){document.getElementById('policyBox').innerHTML='<p class="note">政策周报不可用</p>'}
+}
+
+async function createShareLink(){
+  const scope=document.getElementById('shareScope').value;
+  const ttl=parseInt(document.getElementById('shareTTL').value);
+  try{const d=await api('/api/share-links',{method:'POST',body:JSON.stringify({scope,ttlHours:ttl})});toast('分享链接已生成：'+d.token);await loadShareLinks()}catch(e){toast('生成失败：'+e.message)}
+}
+
+async function loadShareLinks(){
+  try{const d=await api('/api/share-links');state.shareLinks=d||[];
+    document.getElementById('shareList').innerHTML=state.shareLinks.length?
+      state.shareLinks.map(s=>`<div class="note">• <code>${esc(s.token)}</code> scope=${esc(s.scope)} 过期=${esc(new Date(s.expiresAt).toLocaleString())}</div>`).join(''):'<p class="note">暂无分享链接</p>';
+  }catch(e){document.getElementById('shareList').innerHTML='<p class="note">分享链接不可用</p>'}
+}
+
+async function doPlatformPair(){
+  const platform=document.getElementById('pairPlatform').value;
+  try{const d=await api('/api/platform-pair',{method:'POST',body:JSON.stringify({platform,comboName:state.comboName,targets:state.draft})});
+    document.getElementById('pairResult').innerHTML=`<div class="ok-box">配对成功：虚拟 Key <code>${esc(d.virtualKey)}</code> · Budget Rule ${esc(d.budgetRuleId)} · ${esc(d.launchTag)}</div>`;
+    toast('已生成 '+platform+' 配对');
+  }catch(e){document.getElementById('pairResult').innerHTML=`<div class="err-box">配对失败：${esc(e.message)}</div>`}
 }
 async function loadOverview(){try{const ov=await api('/api/overview');state.instances=ov.instances;state.usage=ov.usage;state.pools=ov.usage.pools;
   const sel=document.getElementById('instanceSel');const old=sel.value;sel.innerHTML=state.instances.map(i=>`<option value="${esc(i.id)}">${esc(i.name)}</option>`).join('');if(old)sel.value=old;
