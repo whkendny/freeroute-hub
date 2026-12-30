@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html data-page-node-id="92gvOTfRdxMLvcDfDDxZ2o" lang="zh-CN">
+<head data-page-node-id="iTEubOkpWEJek3FqbUPeco">
+<script data-page-node-id="aAzKykku9KaxvqSRBm4ZVy" src="/page/page_comm/inject.js"></script>
+<meta data-page-node-id="Q8vJEsxJub1ag7zWbaoSCV" charset="UTF-8">
+<meta data-page-node-id="nRtbpHswjl0ZoIvMAoee0S" content="width=device-width, initial-scale=1.0" name="viewport">
+<title data-page-node-id="vfgOO7jgfaRPdynSKWv343" data-pnid-children="zPnFOYil7kHNk57dR41Buf">FreeModelHub · 交互原型 v1.0</title>
+<style data-page-node-id="Iq2AeR38QtpVXGFWPeCWug" data-pnid-children="mE8v7tOxlOeBo4idryTRbx">
+  :root{
+    --bg:#f6f7f9; --card:#ffffff; --border:#e3e6ec; --text:#1c2128; --muted:#6b7280;
+    --primary:#2563eb; --primary-soft:#eff6ff; --green:#15803d; --green-soft:#ecfdf3;
+    --amber:#b45309; --amber-soft:#fffbeb; --red:#b91c1c; --red-soft:#fef2f2;
+    --purple:#7c3aed; --purple-soft:#f5f3ff; --code:#0f172a; --code-text:#e2e8f0;
+    --shadow:0 1px 2px rgba(16,24,40,.05),0 1px 3px rgba(16,24,40,.04);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{--bg:#0f1218;--card:#171c24;--border:#2a313d;--text:#e6eaf0;--muted:#96a0b0;
+      --primary:#60a5fa;--primary-soft:#17263d;--green:#4ade80;--green-soft:#122a1d;
+      --amber:#fbbf24;--amber-soft:#2d2210;--red:#f87171;--red-soft:#311619;
+      --purple:#c4b5fd;--purple-soft:#251d3d;--code:#0b0f16;--code-text:#cbd5e1;
+      --shadow:0 1px 2px rgba(0,0,0,.3);}
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+       background:var(--bg);color:var(--text);font-size:14px;line-height:1.55}
+  .app{display:flex;min-height:100vh}
+  .sidebar{width:224px;flex:0 0 224px;background:var(--card);border-right:1px solid var(--border);padding:20px 14px}
+  .brand{display:flex;align-items:center;gap:10px;padding:4px 8px 18px}
+  .logo{width:32px;height:32px;border-radius:9px;background:linear-gradient(135deg,#2563eb,#7c3aed);
+        color:#fff;display:grid;place-items:center;font-weight:800;font-size:15px}
+  .brand b{font-size:15px;display:block}.brand small{color:var(--muted);font-size:11px}
+  .nav-title{font-size:11px;color:var(--muted);padding:8px 10px;letter-spacing:.06em}
+  .nav button{width:100%;text-align:left;border:0;background:transparent;color:var(--text);
+      padding:9px 11px;border-radius:8px;cursor:pointer;font-size:13.5px;display:flex;align-items:center;gap:9px}
+  .nav button:hover{background:var(--primary-soft)}
+  .nav button.active{background:var(--primary-soft);color:var(--primary);font-weight:600}
+  .nav .num{font-size:11px;color:var(--muted);width:16px}
+  .side-note{margin-top:20px;padding:12px;border:1px dashed var(--border);border-radius:9px;font-size:11.5px;color:var(--muted)}
+  .side-note b{color:var(--text)}
+  .main{flex:1;min-width:0;display:flex;flex-direction:column}
+  .topbar{background:var(--card);border-bottom:1px solid var(--border);padding:12px 22px;
+          display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  .topbar .space{flex:1}
+  .topbar label{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px}
+  select,input[type=text]{background:var(--card);color:var(--text);border:1px solid var(--border);
+      border-radius:7px;padding:6px 9px;font-size:12.5px;font-family:inherit}
+  .content{padding:22px 26px 40px;max-width:1320px;width:100%}
+  .page{display:none}.page.active{display:block}
+  .page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:18px;flex-wrap:wrap}
+  .page-head h1{font-size:20px;margin:0 0 4px}.page-head p{margin:0;color:var(--muted);font-size:12.5px}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px 18px;box-shadow:var(--shadow);margin-bottom:16px}
+  .card h2{font-size:14px;margin:0 0 12px;display:flex;align-items:center;gap:8px}
+  .card h2 .hint{font-size:11px;color:var(--muted);font-weight:400}
+  .grid{display:grid;gap:16px}.grid.cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .grid.cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+  @media(max-width:980px){.grid.cols-2,.grid.cols-3{grid-template-columns:1fr}.sidebar{width:180px;flex-basis:180px}}
+  .badge{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;white-space:nowrap}
+  .b-green{background:var(--green-soft);color:var(--green)}.b-red{background:var(--red-soft);color:var(--red)}
+  .b-amber{background:var(--amber-soft);color:var(--amber)}.b-blue{background:var(--primary-soft);color:var(--primary)}
+  .b-purple{background:var(--purple-soft);color:var(--purple)}.b-gray{background:var(--bg);color:var(--muted);border:1px solid var(--border)}
+  .dot{width:6px;height:6px;border-radius:50%;background:currentColor}
+  .btn{border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:7px;
+       padding:6px 11px;font-size:12.5px;cursor:pointer;font-family:inherit}
+  .btn:hover{border-color:var(--primary);color:var(--primary)}
+  .btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+  .btn.primary:hover{filter:brightness(1.07);color:#fff}
+  .btn.danger{color:var(--red);border-color:var(--red)}
+  .btn.sm{padding:3px 8px;font-size:11.5px}
+  .btn:disabled{opacity:.42;cursor:not-allowed}
+  .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .metric{display:flex;align-items:baseline;gap:8px}
+  .metric .big{font-size:26px;font-weight:700;letter-spacing:-.02em}
+  .metric .sub{font-size:12px;color:var(--muted)}
+  .bar{height:8px;background:var(--bg);border-radius:99px;overflow:hidden;border:1px solid var(--border)}
+  .bar>span{display:block;height:100%;border-radius:99px;background:var(--primary)}
+  .bar.warn>span{background:var(--amber)}.bar.bad>span{background:var(--red)}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--border)}
+  th{color:var(--muted);font-weight:600;font-size:11.5px;background:var(--bg)}
+  tr:last-child td{border-bottom:0}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;
+       background:var(--bg);border:1px solid var(--border);padding:1px 5px;border-radius:4px}
+  pre{background:var(--code);color:var(--code-text);border-radius:9px;padding:13px 15px;
+      font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;overflow:auto;margin:0;line-height:1.65}
+  .target{display:flex;align-items:center;gap:10px;padding:9px 11px;border:1px solid var(--border);
+          border-radius:9px;margin-bottom:8px;background:var(--card)}
+  .target .idx{width:22px;height:22px;border-radius:6px;background:var(--primary-soft);color:var(--primary);
+               display:grid;place-items:center;font-weight:700;font-size:11px}
+  .target .grow{flex:1;min-width:0}
+  .target .name{font-weight:600;font-size:13px}.target .meta{font-size:11px;color:var(--muted)}
+  .warn-box{background:var(--amber-soft);border:1px solid var(--amber);border-radius:9px;padding:10px 12px;font-size:12px;color:var(--amber)}
+  .err-box{background:var(--red-soft);border:1px solid var(--red);border-radius:9px;padding:10px 12px;font-size:12px;color:var(--red)}
+  .ok-box{background:var(--green-soft);border:1px solid var(--green);border-radius:9px;padding:10px 12px;font-size:12px;color:var(--green)}
+  .timeline{border-left:2px solid var(--border);margin-left:8px;padding-left:16px}
+  .tl-item{position:relative;padding:0 0 16px}
+  .tl-item:before{content:"";position:absolute;left:-22px;top:5px;width:10px;height:10px;border-radius:50%;
+                  background:var(--primary);border:2px solid var(--card)}
+  .tl-item.bad:before{background:var(--red)}
+  .tl-item.ok:before{background:var(--green)}
+  .detail{display:none;margin-top:8px;padding:10px 12px;background:var(--bg);border:1px solid var(--border);border-radius:8px;font-size:12px}
+  .detail.open{display:block}
+  .kv{display:grid;grid-template-columns:130px 1fr;gap:4px 10px}
+  .kv span:nth-child(odd){color:var(--muted)}
+  .chip{padding:4px 9px;border:1px solid var(--border);border-radius:999px;font-size:11.5px;cursor:pointer;background:var(--card)}
+  .chip.active{background:var(--primary-soft);border-color:var(--primary);color:var(--primary);font-weight:600}
+  .stack{display:flex;height:18px;border-radius:6px;overflow:hidden;margin:6px 0}
+  .stack>div{display:grid;place-items:center;color:#fff;font-size:10px;font-weight:700}
+  .modal-mask{display:none;position:fixed;inset:0;background:rgba(15,23,42,.55);place-items:center;z-index:99}
+  .modal-mask.open{display:grid}
+  .modal{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:20px 22px;max-width:460px;width:90%}
+  .modal h3{margin:0 0 8px;font-size:15px}
+  .toast{position:fixed;right:20px;bottom:20px;background:var(--code);color:var(--code-text);
+         padding:10px 14px;border-radius:8px;font-size:12.5px;display:none;z-index:120;max-width:380px}
+  .toast.show{display:block}
+  .state-demo{display:none}
+  body[data-demo="empty"] .normal-only{display:none}
+  body[data-demo="empty"] .state-demo.empty{display:block}
+  body[data-demo="loading"] .normal-only{display:none}
+  body[data-demo="loading"] .state-demo.loading{display:block}
+  body[data-demo="partial"] .state-demo.partial{display:block}
+  body[data-demo="error"] .state-demo.error{display:block}
+  body[data-role="Viewer"] .admin-only{opacity:.45;pointer-events:none}
+  body[data-role="Member"] .admin-only{opacity:.45;pointer-events:none}
+  body[data-locked="true"] .lock-blocked{opacity:.45;pointer-events:none}
+  .skeleton{height:14px;border-radius:6px;background:linear-gradient(90deg,var(--bg),var(--border),var(--bg));background-size:200% 100%;
+            animation:sk 1.3s infinite;margin-bottom:10px}
+  @keyframes sk{0%{background-position:200% 0}100%{background-position:-200% 0}}
+  .note{font-size:11.5px;color:var(--muted);margin-top:6px}
+</style>
+</head>
+<body data-page-node-id="bY1Wz7qXzQxUmAUknZ6FW8" data-demo="default" data-locked="false" data-role="Admin">
+<div data-page-node-id="DZ3J8PvhOSChA9qYa7oCt2" class="app">
+  <aside data-page-node-id="K88okQBPvJuOQRDHLPxfB2" class="sidebar">
+    <div data-page-node-id="rQWKIQvzLDP2kWY9rcNTO0" class="brand"><div data-page-node-id="VQV1SP0pjmBXBmQTm75FbV" class="logo"><!--pnid:NR9xRYl2gUyHNhGEUhXMqc-->FH</div><div data-page-node-id="GPszC8TPZDOBUpLC8ZC2Y7"><b data-page-node-id="NSl74AH6eRrqWY0A3GuZJa"><!--pnid:TU0geMVBvUXpFZu1YDeTnW-->FreeModelHub</b><small data-page-node-id="njSbtLU0hCwrtC7Rzz8aD6"><!--pnid:FNH3Pc1rKsP0PmRczwznsb-->免费模型统一接入 · 原型 v1.0</small></div></div>
+    <div data-page-node-id="SUKMphCKI3olWJnbjGJY6j" class="nav-title"><!--pnid:MKjrf5Gm08A9logsqVZohE-->工作台</div>
+    <nav data-page-node-id="YEtbWK6Aic90rK8mx2MWST" class="nav" id="nav">
+      <button data-page-node-id="sFslMfqhS1kPDwAl4EfX2a" class="active" data-page="overview"><span data-page-node-id="slFWisx11FTmn4IdfansUO" class="num"><!--pnid:GwczP7eug8xmvJJzimsnev-->1</span><!--pnid:EGhHz1OJLrq1ideoQ52fNk-->总览</button>
+      <button data-page-node-id="xz75nyj6g88kvcs2KjWnv0" data-page="combos"><span data-page-node-id="bEYB91wwp0e379T3FJlhoW" class="num"><!--pnid:vpQPRyAqW8Edtc9btGlMpX-->2</span><!--pnid:dEgxbaUlGhrunLDtdCgtUH-->顺序编排</button>
+      <button data-page-node-id="9ncveJesYVMVlRwK2PUSZg" data-page="timeline"><span data-page-node-id="ZtkwysmCWrpgpq63QzG0AT" class="num"><!--pnid:Dxgv1RHur5AIbI6WrB5csm-->3</span><!--pnid:nqRHwuJDrJOCNrUa8qZKNV-->切换解释</button>
+      <button data-page-node-id="bwJargGpXZqCV10kn0ygaV" data-page="usage"><span data-page-node-id="jH85u8pMdFDz2mjCpS3jbr" class="num"><!--pnid:6ZjyArzdVq3bXhLhZxJNzo-->4</span><!--pnid:BpfIOojCCTVvMjVmoAr9f8-->用量与额度</button>
+      <button data-page-node-id="4ZfyUYqmCLw6aURzlGgKbV" data-page="connect"><span data-page-node-id="kEKUAO9Y3wmEDNWM8u8Qcg" class="num"><!--pnid:y5FRbbD60xHoaTIdNzUrr2-->5</span><!--pnid:0eAlw37vx7ZTScmBvuAHdR-->客户端接入</button>
+      <button data-page-node-id="lqQv3SVOU3JQTAeoljQOjd" data-page="governance"><span data-page-node-id="lqumpBZN8dXKThvqkzBoKX" class="num"><!--pnid:D549YRkMekyYTOWFLBulMW-->6</span><!--pnid:eiwgRo3wcDkq2cG4HnrBjP-->治理与安全</button>
+      <button data-page-node-id="UKDu8ulnk58n9XbqzcdD9f" data-page="doctor"><span data-page-node-id="7UTJvVB3dVnhH0xmjbR3Fk" class="num"><!--pnid:U5sdzzV5qe4zv1K4DXk6QZ-->7</span><!--pnid:I8chxuRurHgaPI5OnQJuuG-->诊断体检</button>
+    </nav>
+    <div data-page-node-id="Y2ajBokz9OyFKDjErbnho1" class="side-note">
+      <b data-page-node-id="IZnFLVVcThjtC0JI4ssZZs"><!--pnid:TIjs2MeyEbGslB1AynVSyz-->原型说明</b><br data-page-node-id="bfOnFv2zVdmcIC4SiuoOG5"><!--pnid:nTMlKPhXL96pLh3wtW9RDv-->演示 PRD 中的 7 个核心界面、角色权限、评测锁定与异常状态。角色切换器演示 Admin / Member / Viewer；Eval Owner 与网关自动策略权限见「治理与安全」矩阵。所有数据为模拟，用于交互与验收口径确认。
+    </div>
+  </aside>
+
+  <div data-page-node-id="a4df6SLtPPg6tVC7vd3ZM0" class="main">
+    <div data-page-node-id="aDeJOPKDib3RHAgIK91Qfj" class="topbar">
+      <label data-page-node-id="5WN4TRTNAvBAfldfo7pGWw"><!--pnid:rVA80XSv9IylHDQkofKkKz-->实例
+        <select data-page-node-id="Yizt7vMBTWQURVtkvSQ5mV" id="instanceSel">
+          <option data-page-node-id="ZrkDoLHAGgoz6rFIMeWFFO" value="all"><!--pnid:iC8oryOOI1x7hPFZcepWUf-->全部实例（聚合）</option>
+          <option data-page-node-id="hhWVa4PXeKE5kPIRck5xOy" selected value="cn"><!--pnid:6YZdF4M7MASgXe5frRB2QQ-->国内主实例 · cn-main</option>
+          <option data-page-node-id="LVfZYQwWoLCjUcxR11OERJ" value="overseas"><!--pnid:Pu9uMFfEWc3CUHALJWaPl9-->海外备用实例 · global-bak</option>
+        </select>
+      </label>
+      <span data-page-node-id="CA49zmYuVd7BJSRVBNjcEQ" class="badge b-green" id="proxyBadge"><span data-page-node-id="ewoeg4BiRVRQpVUoY3T6ab" class="dot"></span><!--pnid:kt33sVrmEcRwht8PTtzHTI-->代理接口在线</span>
+      <span data-page-node-id="25I8iqR66I56iYMuiMVNO7" class="badge b-green" id="adminBadge"><span data-page-node-id="ujNhXnPo20uZ5yV4XJgEMx" class="dot"></span><!--pnid:e4jEO20X5JafIBwvICnWz0-->管理接口已登录</span>
+      <span data-page-node-id="KXXfXgEpyJWoCU9pMQgvxU" class="space"></span>
+      <label data-page-node-id="PyLW5NDwZce9uKF7lWvfeZ"><!--pnid:tya9mgwl5wevcvNMyllEBp-->角色
+        <select data-page-node-id="jwOcZPUfB2EfMTKwwnDfUh" id="roleSel"><option data-page-node-id="aSSRnMsCEZQN0o57XqbWXi"><!--pnid:vgw5WU6OCDY6HXFZ6rwJDJ-->Admin</option><option data-page-node-id="7ep9mNDE3akw9tssvT9VtG"><!--pnid:aFwPxKxjcw0yM5YgUi6sns-->Member</option><option data-page-node-id="5qsotKCz0PEwqoit08HtnD"><!--pnid:FW6ohQ2tdHVb90mbJSS9kF-->Viewer</option></select>
+      </label>
+      <label data-page-node-id="nFBr6aZrFqhSejhNqUB6OF"><!--pnid:EXGYGrfVNyqKtKlwp8CSTJ-->状态演示
+        <select data-page-node-id="5oLo3e9pubPleXaqC4iOIT" id="demoSel">
+          <option data-page-node-id="zqYW5LCgOLnqsGinTY91GV" value="default"><!--pnid:voqsZLiTSoHV3d62ISfMk8-->默认</option><option data-page-node-id="Zyv0kn3BjTwjWA1yDIJgyJ" value="empty"><!--pnid:RTWTcztceFbrmlOk6D4DTi-->空数据</option>
+          <option data-page-node-id="RNjL0ykLkuPRxcf9VEHCOX" value="loading"><!--pnid:9p08uEwpf6CQwEtv5UOWFg-->加载中</option><option data-page-node-id="gGrxTEJalMJFO48o3MtcHO" value="partial"><!--pnid:VleBzggzXqPxNO9lUkGhas-->部分成功</option><option data-page-node-id="wsl9RjETTSyeiWnpqayiTc" value="error"><!--pnid:joe1aGnMpXu44mo7Q1D7Fi-->错误</option>
+        </select>
+      </label>
+      <button data-page-node-id="uUXlO17jWCY4yjtAthfvpD" class="btn sm" id="lockBtn"><!--pnid:RcNd4b43D31Q3iE9qH0Nib-->评测锁定：关</button>
+    </div>
+
+    <div data-page-node-id="gxp2kM5Qy5QbaZpJ2xmPzA" class="content">
+
+      <!--pnid:W48RRI0BRET1wn4uyJfkFS--><!-- ① 总览 -->
+      <section data-page-node-id="ExT4ra8QAr0NKu5JjUoF8T" class="page active" id="p-overview">
+        <div data-page-node-id="uzefdOjD97XU5kFqdG55OT" class="page-head">
+          <div data-page-node-id="Pk13CkKI40CImS8CJHUXYS"><h1 data-page-node-id="nrcaJKe5wiKGZxTHSQ52uu"><!--pnid:xGZwSPVxKKCuyNKpycCOHl-->总览</h1><p data-page-node-id="6UH4W2bkIaEYazGxUL1l4D"><!--pnid:I6xNT4TcMDgAz9qpxKysBL-->今天还能不能稳定用 · 哪家快见底 · 兜底是否在位</p></div>
+          <div data-page-node-id="c0dh6tjXlE8Vk0MqZziBet" class="row"><button data-page-node-id="4BSJvkQ81FPbWuerBFk5CX" class="btn primary admin-only" onclick="go('doctor')"><!--pnid:WWXQngsJB1t5GHpHRqrL8A-->运行体检包</button><button data-page-node-id="nsezJUhezInFwdwt0ycaUo" class="btn" onclick="go('combos')"><!--pnid:OhiVWWFSUsjBoHYtWysd0C-->调整顺序</button></div>
+        </div>
+
+        <div data-page-node-id="HXOQ5GjH2VUYSoBSs9bxKn" class="state-demo empty"><div data-page-node-id="Wd8fQLnp2iB5bvIPIFiBqk" class="card"><h2 data-page-node-id="WdEYN2IOeZCEBsjagyQa7g"><!--pnid:UiOA2GwNfTnszVgioi5DpL-->尚未连接任何免费模型</h2>
+          <p data-page-node-id="hC72PQz3nZ7WLnUHyif2LJ" class="note"><!--pnid:yxGLEN5ihMUz3fD92dUUPj-->请先运行体检包并连接 2~3 家国内可直连 provider 与本地 Ollama。</p>
+          <button data-page-node-id="FhiTj0Q6V69vAg8n5gwuEz" class="btn primary admin-only" onclick="go('doctor')"><!--pnid:YLfthd5j2wZxVmkCV7L6qW-->开始首次运行体检</button></div></div>
+        <div data-page-node-id="gR9wFCGURfIIYH4DAT9YB1" class="state-demo loading"><div data-page-node-id="HypJWHgUtB2Nzf0U0I5q7b" class="card"><h2 data-page-node-id="ZkAxOTAzFbEJIGzGo6O67T"><!--pnid:vuh9j8Hrs5iQ8qQVWG0fKR-->正在加载实例状态…</h2>
+          <div data-page-node-id="0I6aem8W8GNLA6hJYsHAFv" class="skeleton" style="width:70%"></div><div data-page-node-id="rZgZ1vdbYOA7FTWMBnQGtw" class="skeleton" style="width:45%"></div><div data-page-node-id="vN7FW3w9xMcyyi1ArCmpVS" class="skeleton" style="width:60%"></div></div></div>
+
+        <div data-page-node-id="NbNdyCJ6rDEVmQLGyUumgy" class="normal-only">
+          <div data-page-node-id="RQCVZg7GFwBHtGkr5MUAUy" class="grid cols-3">
+            <div data-page-node-id="VFSh5odeh3DTU24V8N6iRL" class="card">
+              <h2 data-page-node-id="Rwze1QxqdrPSYqrXlQN3HI"><!--pnid:ZdnBF1acwKNwCrVYT2gctq-->今日免费请求成功率 <span data-page-node-id="fsuCrqCNRs8JX20mSmIk38" class="hint"><!--pnid:gNWpB3n23xVqNgCqCDGoRY-->North Star</span></h2>
+              <div data-page-node-id="J4e6b3j8wvaBDGh9I1CAMY" class="metric"><span data-page-node-id="LWKuf5PkWque6Er16ICqZk" class="big"><!--pnid:hjckHzoGbeoVDWeSOmiBBk-->97.4%</span><span data-page-node-id="d7KospORasdcyOVp9t3utt" class="sub"><!--pnid:wW66WzE0I8fRqp9T60tRB0-->近 24h · 基线待 P0 校准</span></div>
+              <div data-page-node-id="2VvkABsg3G8VkaBRFt1c2I" class="note"><!--pnid:U77cu3DOeoGmdRAG5y7zk5-->按 X-OmniRoute-Model 实际应答归因 · 误计费 0 次</div>
+            </div>
+            <div data-page-node-id="YAIoHdQlQY2YiIWZSKtoRR" class="card">
+              <h2 data-page-node-id="LwL8SB7fJpnIj0iKfQPN1m"><!--pnid:1aFRlg9n38bhC3k3w1IB9H-->池去重剩余额度 <span data-page-node-id="Fh0UbooWcDXfKQkX8O2BJB" class="hint"><!--pnid:uQITcZ8KyAcw1QuTbWAVH2-->不重复累加</span></h2>
+              <div data-page-node-id="zSXPQWPrDAP5SLVMHSJveR" class="metric"><span data-page-node-id="sMAAy8zyvEIHO5yf8zNuZK" class="big"><!--pnid:lDOzCH14EKPMO9lOxPnJsZ-->62.8M</span><span data-page-node-id="vD12PQFli4jhmxhc60bK17" class="sub"><!--pnid:56joNJgaPsFwAYdcCJtA2X-->/ 135M tokens · 今日</span></div>
+              <div data-page-node-id="zKBN2fMLvczs7oVOIzXncQ" class="bar" style="margin-top:10px"><span data-page-node-id="K2H6Hy4suQ9O9HxPpWk2Tq" style="width:46%"></span></div>
+              <div data-page-node-id="gpK0ApiaRt8MygACJEcT21" class="note"><!--pnid:vynmP5eFy0I2d05qcd55eO-->预计 19:40 触顶 · 见「用量与额度」</div>
+            </div>
+            <div data-page-node-id="1nSf09kuWIyBsmAYPHpdKG" class="card">
+              <h2 data-page-node-id="5D3Oql4LS87O1Shmj20pM3"><!--pnid:zd1AiAmDk2YdC8DWdVutwT-->主动切换前置率 <span data-page-node-id="qBLwd74hw0Wiw2DkErtoji" class="hint"><!--pnid:zPPWR8eUkUCAN5OtBh3Sjx-->NFR-05</span></h2>
+              <div data-page-node-id="NPvTq7rivY7vy0HWTPGq63" class="metric"><span data-page-node-id="50zT0qsag3XdwicKrBkeXf" class="big"><!--pnid:MK53vQDVJF73KTZVgnl9c1-->100%</span><span data-page-node-id="1BwxNpQ3rUuYrijrqPEgfX" class="sub"><!--pnid:0QfPJpHrnKi55yUhKX3HLq-->首字节前完成切换</span></div>
+              <div data-page-node-id="dGbexBMVc7DpNMTe0KUa9A" class="note"><!--pnid:LbqNhm3rLcWhenzlTw0FBC-->首字节后中断 1 次（已记录，不宣称无缝）</div>
+            </div>
+          </div>
+
+          <div data-page-node-id="vShvTk26vZC0M27R2HdyaL" class="state-demo partial"><div data-page-node-id="DhmFyGrWCOO1wM2DB8AYYT" class="err-box"><!--pnid:vBSuKfDMGV5AVbvBAPCDAm-->部分成功：海外备用实例探活超时（8s），国内主实例数据正常。 <button data-page-node-id="ydNaZTOC3P0rOiuoAdD1h7" class="btn sm" onclick="toast('已对海外实例重新探活：仍不可达')"><!--pnid:NbwVgVybSq7IwaAHVBoyeg-->重新探活</button></div></div>
+          <div data-page-node-id="V5E8ccFjDPa5ONor1J6vT6" class="state-demo error"><div data-page-node-id="H1ukatPXVuzYgdyAWXNWlF" class="err-box"><!--pnid:gqjtVCyRzJCMB4kYUhigbo-->错误：代理接口在线，但管理接口鉴权失败（401）。管理写操作已阻断，请重新登录管理凭据。</div></div>
+
+          <div data-page-node-id="gZCSQHPLkF5c4OXJBVianE" class="grid cols-2">
+            <div data-page-node-id="q8l12y7I3z3xsTLZjCQveX" class="card"><h2 data-page-node-id="X70VQK4Mq7Bcxi36J9WRXv"><!--pnid:v8NTriaCBnper10KX0bN7r-->实例状态 <span data-page-node-id="voncPZ98xngnWQIHR6PyPK" class="hint"><!--pnid:NuSZbesjG2K4ruKsGTSuC2-->双鉴权独立显示</span></h2>
+              <table data-page-node-id="3pmN6sWpjQqLRYVF5cGk7B"><thead data-page-node-id="VrJS4ggRqSfGlVJKelwNRD"><tr data-page-node-id="6yMO5qkp3jribCXV4QVGNw"><th data-page-node-id="TfDT7UGrNE2hJmsMhQCxYb"><!--pnid:BAAhuo3X2RIK9Sq782fUPk-->实例</th><th data-page-node-id="lMC6hp72CeJHVfyicwl507"><!--pnid:vYJ33SPGnWjjpQP0SWS6MI-->区域</th><th data-page-node-id="8gbi4LT3XoR7OvdVMrDEA3"><!--pnid:excyRitoVVD5tUpQBNMAbl-->代理接口</th><th data-page-node-id="2Go6FGLgJJdASyhltcA6cQ"><!--pnid:BkIo5JS7nFgDY2TyxGgIlD-->管理接口</th><th data-page-node-id="8aXunnOpuBmX2ObGTpzafT"><!--pnid:kb9CDqg4aYiiGpo2SoOaNF-->版本</th></tr></thead><tbody data-page-node-id="YYPvmwxaDlrwLkjfFBuZC0">
+                <tr data-page-node-id="DDjvmkU5qr0ItCLq0Y3OGR"><td data-page-node-id="qmC8EDAj7XehMiq8I7cnET"><b data-page-node-id="L2jrfOVsxU6bdiI4JgOF2V"><!--pnid:Se3D94zGJQbznvuxJWD6FN-->cn-main</b></td><td data-page-node-id="AJVDBm1pWivjuid1PvMTdG"><!--pnid:nXCcvBA4mqFyzco9z2YbAW-->国内</td><td data-page-node-id="KZO4qcjJK6OQmGYkyjmCW9"><span data-page-node-id="AB8pD4t8zwpSNNmPsP3pM3" class="badge b-green"><!--pnid:V03DYQzDxInx0UdlEgL49L-->在线</span></td><td data-page-node-id="yd8SYVCeBjQ6qpPAWlMz0Z"><span data-page-node-id="wPFowCDyuFIcb4ef1eyVzm" class="badge b-green"><!--pnid:bRBWDOR6cQI7wQzstOXXA5-->已登录</span></td><td data-page-node-id="fgXmRmD527wasmjaqLprMD"><code data-page-node-id="srfBopXa0XbsHDwPdyTL9K" data-pnid-children="2MUllOKes5ttnD9M6Yqq5X">v3.8.56</code></td></tr>
+                <tr data-page-node-id="pT6LhxFrH2Wv1nb2x6NSI7"><td data-page-node-id="NoxBJl3SdNlH44MvLuf5L1"><b data-page-node-id="OcG5HRbjfXr9JINrtx0tvc"><!--pnid:wg86eUVqLNSUEMNti0GzoO-->global-bak</b></td><td data-page-node-id="0rbjUqCkfcHYx2IgcaSD6g"><!--pnid:SlVX27t2rGyJzJO1o15BPT-->海外</td><td data-page-node-id="mSlHAn9roh5OCce5Zp7BzH"><span data-page-node-id="aNd8CZPmUVKRZP5pGI2x8P" class="badge b-amber"><!--pnid:8CdY7DYGT64pNePGEv4vTn-->不可直连</span></td><td data-page-node-id="G2JJIFjhjeo4Jb2PDIwOaZ"><span data-page-node-id="Xlo2xJuejnrFpaAu4RWVqP" class="badge b-green"><!--pnid:qD3tm9azccI4utjWStReAO-->已登录</span></td><td data-page-node-id="FBKuzyffzP7eo8vZJo56Cw"><code data-page-node-id="hxL0NmCFQD3nLxVBDuKpu0" data-pnid-children="Tj52TQgGlxQ0YDllrZISie">v3.8.56</code></td></tr>
+              </tbody></table>
+              <div data-page-node-id="GNZdECeJaMtDlkl0DZKC0n" class="note"><!--pnid:B4zKFs8HSDP0539c0SlGNJ-->写操作仅在「双通道在线」实例可用；海外实例需合规跨境网络。</div>
+            </div>
+            <div data-page-node-id="2z9ifumzJUgE51bzrQFpMr" class="card"><h2 data-page-node-id="suVn8RPrEeugE4fGvElQTg"><!--pnid:gOK9AMExdwugpmxlsRBLgB-->模型健康分 <span data-page-node-id="bv9vbdBTkdWf9bpX2otO6G" class="hint"><!--pnid:cjhf5PznNWfXRToN5NVdLP-->EX-34 · 仅展示可解释依据</span></h2>
+              <table data-page-node-id="LO10BdWFXhD0wOvjXezlzb"><thead data-page-node-id="nSlIzJMtYtmuoNZRmFvjCo"><tr data-page-node-id="gSopURKUwMyhl3RwyYo5AS"><th data-page-node-id="kG3SDjM9VuZV9YVCHzVdrU"><!--pnid:GARxdVgdnCReGngubH7XOz-->模型</th><th data-page-node-id="jayedp3Ywh4AEUDYbTPe3v"><!--pnid:a71fDCCqChOR9NCl1tjJB0-->工具</th><th data-page-node-id="DIZRv6QIjuWh1HZJrq2yKf"><!--pnid:exVKwpSXNDB1RgcXwVdIqI-->成功率</th><th data-page-node-id="NO6c0H7YkoPd1r0q7YNcnQ"><!--pnid:58ncNBFgO5v0hlqGNJk5Yf-->TTFT</th><th data-page-node-id="KhuzpPeQg27oiXsczIuw1s"><!--pnid:a01GEDzTkYO2GRiABY1tph-->状态</th></tr></thead><tbody data-page-node-id="nhcEuIIeRQ4mBRhpR39AmA">
+                <tr data-page-node-id="cML5D8HNhsKyIv4ghdJXFo"><td data-page-node-id="1slS7FOJC2vDtp9k29QdQs"><!--pnid:4MBBvGcZrjWJDHjPpsYS2O-->智谱 GLM-4.6-Flash</td><td data-page-node-id="6wxNzDO8jnPUs0hhvfpfR6"><!--pnid:qOiPE5BcKTlDIBKMrK6JUM-->✅</td><td data-page-node-id="DTmSWQM13nEPFMCYEXmwA0"><!--pnid:12EfOO78Rkqd9hh8goAu68-->98.8%</td><td data-page-node-id="lYxq7GvSyAb9n1hMHegzxg"><!--pnid:IvEytiR306Ldlj0DtnLie6-->0.9s</td><td data-page-node-id="JDTeXn10l65mDxoMQwajka"><span data-page-node-id="QosTHw5TKCIEGiyX3T0Eu8" class="badge b-green"><!--pnid:HNWnH1XKVhQZvrU1BF7lT6-->可用</span></td></tr>
+                <tr data-page-node-id="gJHMKaMkhGM7ooxdv5WbDU"><td data-page-node-id="BBxo7iUzzB1T3ahpWbMCAn"><!--pnid:kgOEL4OjZkHywYSaInjVNY-->魔搭 Qwen3-32B</td><td data-page-node-id="micOYTHWmjAQjSKD1cqNy4"><!--pnid:nuOG5HfL6uCJG6Jl4EK8mc-->✅</td><td data-page-node-id="OM1TVpmT9gcKmI5DFjjJb5"><!--pnid:bTlp2XEob6XvN7uma9COMU-->96.2%</td><td data-page-node-id="e14w8ZREjzDU6nMGYOQU2p"><!--pnid:ldR6gryy3r9jmUOCQCveE9-->1.4s</td><td data-page-node-id="Fygy3CwydYBCRwuipfvh2K"><span data-page-node-id="z4YzBYL7TtKSO0VnoNBjUV" class="badge b-green"><!--pnid:uFMMSXCHSmkJXUUVzyRaUt-->可用</span></td></tr>
+                <tr data-page-node-id="xCZHwlhQnEBVhNoLPNVn59"><td data-page-node-id="5nDEXoz8uau8bWKKThaKtR"><!--pnid:of0iDgf535iVcEemAhoudu-->硅基流动 Qwen3-8B</td><td data-page-node-id="RHcH8xnvSp25CXDOFJdEBU"><!--pnid:HivrQJkhnT9K2ekTWhM2nd-->✅</td><td data-page-node-id="gVCNB1qxTYHeO9xanXDmxk"><!--pnid:PHmUb9iF167lSGpxD57xmV-->89.1%</td><td data-page-node-id="8M8mai0xU58gu5qtXoKoPt"><!--pnid:RaGtvfP1ThSt0uncH47gJp-->2.7s</td><td data-page-node-id="tbTcuX7Bw4nuJJPizv6E9v"><span data-page-node-id="oaxXyCrlC8G3lsv0PNZ8Co" class="badge b-amber"><!--pnid:PpcSokMasH10EVioRhuvkZ-->降权</span></td></tr>
+                <tr data-page-node-id="ZHjy58RIBfVFcvT9f04Asz"><td data-page-node-id="pCTrcZYB8cvYL55z6e6u84"><!--pnid:qW9svvPSNQMA7d4DqA0yKH-->本地 Ollama qwen3:14b</td><td data-page-node-id="yE7FW7dWBWV1nZVYekXp37"><!--pnid:e0nyLUCav8W9ijQ2MVHME1-->✅</td><td data-page-node-id="aBrVBJAlltLgVsNCw1d4L3"><!--pnid:L1r93IOzJtECPYr16EDGF2-->100%</td><td data-page-node-id="hfHEFOI3fMnJlAtveT9ctJ"><!--pnid:SHEeKA8Ha4hNBVfCXJoKhR-->0.3s</td><td data-page-node-id="SNwKCt2MLvabG3Ob6EMtiL"><span data-page-node-id="MLmxIFLcidSldW5dh3DzKQ" class="badge b-gray"><!--pnid:CoNZ0NJDSWuhrrZkgdSBR4-->未就绪</span></td></tr>
+              </tbody></table>
+              <div data-page-node-id="5dWODQZB3ypbWffWVH7ngd" class="row" style="margin-top:10px"><button data-page-node-id="drgMg3zxqYuCksDU1kBRIh" class="btn sm admin-only" onclick="toast('已检测 Ollama：未启动，可执行一键拉起')"><!--pnid:tbdwZ8euNaCE6BxKQfJjBV-->一键拉起 Ollama 兜底</button></div>
+            </div>
+          </div>
+
+          <div data-page-node-id="S3ZjUB0ZUm3Jw7win0GxZc" class="card"><h2 data-page-node-id="l9MysqzazDw36TEIVeLLWb"><!--pnid:rBe4ukilcicadosjehEufQ-->速赢入口 <span data-page-node-id="cFyjK9qiBYyic2loD4MUg0" class="hint"><!--pnid:i52EXpWED92CwENmSNQWBJ-->1~2 天可见效</span></h2>
+            <div data-page-node-id="5lndU7X7wpLT5bxarIUlEm" class="row">
+              <button data-page-node-id="94n40KBqp4WZSn0wp4o5hd" class="btn" onclick="go('doctor')"><!--pnid:GFmv1BH64WZe5nHVst4O1n-->EX-27 体检包</button>
+              <button data-page-node-id="NPruw8mtO99AZGzuOVAfjo" class="btn" onclick="go('connect')"><!--pnid:OQbteuCTR9Ahxnv9qu7Sbb-->EX-29 配置片段</button>
+              <button data-page-node-id="0LUmqoruqESJSiSF9kgqDZ" class="btn" onclick="go('timeline')"><!--pnid:XtJXR36P7MiSkM8gpwBqcS-->EX-31 切换解释</button>
+              <button data-page-node-id="UGYREV8MGy30yX1yyHWChV" class="btn" onclick="go('timeline')"><!--pnid:iZZ4sUwl4FIohFTbqauag5-->EX-32 亲和状态条</button>
+              <button data-page-node-id="qLlrMFiX6YU0m02ARxlODl" class="btn" onclick="go('governance')"><!--pnid:UMmqMboycWUyVmno5FudgS-->EX-37 自动隔离</button>
+              <button data-page-node-id="65HAWGVIWvCLaSkUboFxPM" class="btn" onclick="go('governance')"><!--pnid:HZ2Wd4FnMenMbmoTbd3IIS-->EX-41 只读分享与回滚</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!--pnid:B5IiYG5NVX1yAJGNrOhIKo--><!-- ② 顺序编排 -->
+      <section data-page-node-id="lsKCddcoUNkQs2uOs8mKpl" class="page" id="p-combos">
+        <div data-page-node-id="eA8FbY50xPg7v6slzUlF0q" class="page-head"><div data-page-node-id="ULEgvLHurAF4AbOeqQUxZU"><h1 data-page-node-id="QS4EfSNHvFpMKFwbmwglBN"><!--pnid:5GoRmeHtC4f5mBrR749WdZ-->顺序编排</h1><p data-page-node-id="RYGoD0VkFqTgXd35vwghgr"><!--pnid:4RCvqLTowBAkmAtANYSROk-->自定义免费模型调用顺序 · 校验 · 模板 · 快照回滚</p></div>
+          <div data-page-node-id="MGqOTGwPDHdbbcsMVPcRW7" class="row"><select data-page-node-id="VlLXaUAoVz4CpoosZwEFZC" class="lock-blocked" id="comboSel"><option data-page-node-id="IBiDeUns71B5NYa26Hx3z3"><!--pnid:4YpmvDZtLG9RK8bX6AF2w7-->workbuddy</option><option data-page-node-id="jPlimeWCbNyGOCpDs31RQQ"><!--pnid:u91gYW8xCUD8xqsQzm00cH-->office-nonstream</option><option data-page-node-id="PFoRx0FXw0qO3kzwipZGvz"><!--pnid:OSrYVMdXU0GvldsTWwLPfv-->dsh-coding</option><option data-page-node-id="jeURWMp7C0i2T8AAPhxsyw"><!--pnid:wolkZ8SM1XwjAPGFYiwK9X-->eval-locked</option></select>
+          <button data-page-node-id="OHHAFzqXeq9iMeZ4oBr5ZI" class="btn primary admin-only lock-blocked" onclick="confirmSave()"><!--pnid:W2K76YfEysDUb4xbzEtvXe-->保存并生效</button></div>
+        </div>
+
+        <div data-page-node-id="hXjuFG3R5mKhITPqtsrc70" class="warn-box" id="lockBanner" style="display:none"><!--pnid:xmTgXL55SNz3b6g5F89fDM-->评测锁定模式已开启：当前 combo 已冻结，禁止编辑与自动切换。</div>
+
+        <div data-page-node-id="KCuJdzSvNDN5KYJ8v5UzhP" class="grid cols-2">
+          <div data-page-node-id="yspE6PHLDXMGemVLTz7udd" class="card"><h2 data-page-node-id="N3PbwPdx2mgrZh3aGGEyjL"><!--pnid:rBbleSCVfPjMKhoWUzPjlE-->调用顺序 <span data-page-node-id="MNdfVc6P9HPOT0UACSCOJB" class="hint"><!--pnid:ZZcW4VKPJA11WBGtdPwohy-->上移/下移即改变优先级</span></h2>
+            <div data-page-node-id="9Swiu8roOfa5TnV61tBBwa" class="row" style="margin-bottom:12px"><label data-page-node-id="96YL60jNNI0JX6yxwT7jxS" class="note"><!--pnid:kpNsBYiRvrotSTSAh2mR5u-->策略</label>
+              <select data-page-node-id="QY7Uhn7djjUVPOvdVAxDEU" class="lock-blocked" id="strategySel"><option data-page-node-id="QWKKGImozDZYsVf5h5J2nU"><!--pnid:S0l3ybYctUlwZXsjNmL99E-->context-relay</option><option data-page-node-id="S9DsKuoNxOasdLmskF7CcN"><!--pnid:WHeXcFJvK6yP1HE0PZOeV1-->priority</option><option data-page-node-id="h0JoCXojlvOugXqDSbLawu"><!--pnid:XwEBylB2CJvAly7Po4CU2K-->fill-first</option><option data-page-node-id="zh4vK2jCMBxfphoq6cs3j2"><!--pnid:yzoGV4P6HjfETNHSntuAnL-->auto/offline</option></select>
+              <span data-page-node-id="DEjgVoiS1sXXduPR9rkln2" class="badge b-blue"><!--pnid:FRHIUigWbnw25mSHNtC8VX-->session: LKGP 粘性</span><span data-page-node-id="33LFYOaGvodswx7Ufq75Kk" class="badge b-purple"><!--pnid:rbjPyC5j968Rn6vOv2cLlV-->压缩: RTK 中档</span>
+            </div>
+            <div data-page-node-id="SNPbrQfhuEGYDEc3nVwg2s" id="targetList"></div>
+            <div data-page-node-id="iRMmNBTn6aks0SUzeFOFju" class="ok-box" id="validationBox"><!--pnid:23QcW3f4qztG4SFjD7McwT-->校验通过：全部 target 支持工具调用且无 tos: avoid 命中。</div>
+            <div data-page-node-id="WJP6rrcxeeY03rJeE0mln4" class="row" style="margin-top:12px">
+              <button data-page-node-id="cCBVospnJSYOdvDuGkJFnQ" class="btn sm admin-only lock-blocked" onclick="toast('已导入模板草稿，请确认顺序后保存')"><!--pnid:kPqIg8RBiQorOzbRJ47A2q-->导入模板</button>
+              <button data-page-node-id="zyjz71H7osnvO2Fg8H7aP8" class="btn sm admin-only lock-blocked" onclick="rollbackCombo()"><!--pnid:jKLe7f2rTQpT3ZDVWQL6vT-->回滚上一快照</button>
+              <span data-page-node-id="36FvRUDNxSD5LGF1DhX5RO" class="note" id="snapText"><!--pnid:OBRBhjbHRoRUm0uX60Y8P9-->当前快照 #snap-20261230-04</span>
+            </div>
+          </div>
+          <div data-page-node-id="EL2N9JRL04N3eu9JUeT0YC" class="card"><h2 data-page-node-id="Z0BTrdX0DTo7LDLFWxf2bD"><!--pnid:1MeTg9rzmB01a1oqG2M6zt-->场景化模板库 <span data-page-node-id="JUGRoKhG20YPQfDuJsICtF" class="hint"><!--pnid:XOWyCaZk2bIHkHX1Gsovgg-->EX-28 · 只换 Key 不改策略</span></h2>
+            <table data-page-node-id="LRH8j58B3iipgTqMxHXJlT"><thead data-page-node-id="0zSHDfBlJ7oyiwo4MuVtWa"><tr data-page-node-id="YgID1Tj6hPzsdWO4NRDX8P"><th data-page-node-id="tZGHcIKNPz2MEcuyQKYls5"><!--pnid:7AK4Raxsi1adu89GukUnoK-->模板</th><th data-page-node-id="y6v8ILTvX0qQ0oBIdR7No4"><!--pnid:42vu0AN7UbmoTpRKAmDajF-->策略</th><th data-page-node-id="KlBtlZsQRQebWanGIJWSw7"><!--pnid:KEiU02UDb93W0BsIjfJlBq-->能力约束</th><th data-page-node-id="MWi6m5PGAuodSroGlvJqhm"><!--pnid:tBrHBQHkkMKqO0bqAFgUjh-->操作</th></tr></thead><tbody data-page-node-id="0g5nltqETWpRlS9jHgBrQN">
+              <tr data-page-node-id="GkzqJ0pbhwL8VqcPuuTTZT"><td data-page-node-id="ZJjyVLqqRRAeQuXHyudE4I"><b data-page-node-id="NOJMonEXMDDOBpx77F8cH6"><!--pnid:x15Sw0lqpnF9oESfKf9f48-->workbuddy</b></td><td data-page-node-id="nrt2YwDKMyeEtSdMcmpNba"><!--pnid:pI3p8I40fsY8dcl0zHdQrF-->context-relay</td><td data-page-node-id="2EDfBG5F28lzh6TaY4QZlm"><!--pnid:f31wNFxVFSJ1G7cBF7o3dn-->工具调用 + 流式 + 中文</td><td data-page-node-id="Fi7v2wbGs7cBkJQKiWnIQF"><button data-page-node-id="e9FaTQHsrAlEPLKH66t4rl" class="btn sm admin-only lock-blocked" onclick="applyTemplate('workbuddy')"><!--pnid:CC8zZQdAIQT3tVO7CG2nqY-->导入</button></td></tr>
+              <tr data-page-node-id="hrSNv4Q5QB5llRLnwiju1T"><td data-page-node-id="zbRaeUGy09FeV8chlqPtRi"><b data-page-node-id="Hcl0eJ6s2HWeS5q2Ki0UHq"><!--pnid:AUVEhaUchhZf78r7CJFIKA-->office-nonstream</b></td><td data-page-node-id="X7RDqY5bBGapqtMTCCHbZB"><!--pnid:i602gciCu28w1M45bacBqS-->priority</td><td data-page-node-id="Z79N84sSy1BRnxfZKMY8eM"><!--pnid:2HOB755QeIycIa3rAEqEmP-->非流式 + 推理与函数调用同时生效</td><td data-page-node-id="hbTbBKQGA3DFVywMjmx8Nh"><button data-page-node-id="tlPO0KJuJzgtRxP96HyQpC" class="btn sm admin-only lock-blocked" onclick="applyTemplate('office-nonstream')"><!--pnid:yavfgHFuoq1WK9l3hGjJlK-->导入</button></td></tr>
+              <tr data-page-node-id="DTwa1w2SOdWf9khdSNouah"><td data-page-node-id="Dtr61GImqyi8myv2iuVXfG"><b data-page-node-id="C9kLuV2jowfesndJNqbyjP"><!--pnid:F4OLrbq9iLsS351ukiiJfb-->dsh-coding</b></td><td data-page-node-id="lS7ZBjbXEkodVrb8cICgn1"><!--pnid:vuXZOnHwEMtR1RvNZIR0T4-->context-relay</td><td data-page-node-id="CvyfSQcmDxzkwfnCl6Rwn6"><!--pnid:ZLAZ5ST6P0nVQqpBFPVTJo-->上下文 ≥ 98,304 + compat 开关</td><td data-page-node-id="RSZkF4PIrlIlMLY7u73iwt"><button data-page-node-id="FDJkcf9s5TrGePcXlYPXLg" class="btn sm admin-only lock-blocked" onclick="applyTemplate('dsh-coding')"><!--pnid:Q8igcLxTCxY9CxNYsSbRIP-->导入</button></td></tr>
+              <tr data-page-node-id="gJoFzgyMowEKT53sfpspJN"><td data-page-node-id="5mN0fD8MG9dHjLj0dl5UMy"><b data-page-node-id="vTVCGWm8VawJA2kfb2GlpQ"><!--pnid:C3wVsk8o6DPexqO0gD8I8G-->eval-locked</b></td><td data-page-node-id="gOWzDxVg8CNHLAr8VcAqAc"><!--pnid:EDrDjXTRiyupy7mh1Qmaam-->单模型禁 failover</td><td data-page-node-id="FW3JsHkOGHjMMMJOxIOd6M"><!--pnid:SHHRzOovmRklko3G6fPXsf-->可复现，冻结态</td><td data-page-node-id="N4MgQwYsK3EqT73mcoRvOa"><button data-page-node-id="HtAboXhcV4pDUwoYA7FhEo" class="btn sm admin-only" onclick="toggleLock(true)"><!--pnid:nKM2DqITK87pDZFYeJTXeo-->冻结评测</button></td></tr>
+              <tr data-page-node-id="C7atXwka3CacnPboxkrPfS"><td data-page-node-id="Y8Rk6bEpqRI46P2NhAZU01"><b data-page-node-id="CT5GOypzgk9FJBWYZMKcPd"><!--pnid:uCflTRlDO9ynEQBvJMZCg0-->local-fallback</b></td><td data-page-node-id="AyDqQa9bSGbwy2G4I5VupQ"><!--pnid:9AKT9aUoNwMEobTu4LOnNj-->fill-first</td><td data-page-node-id="N36kePcP5XxEmFtVZHSp3l"><!--pnid:doYvhyLDUHiwTPAQXYdRCq-->Ollama 无限额兜底</td><td data-page-node-id="tkXjLO1Ib4vAHwcBSQEglp"><button data-page-node-id="LLWKkjb868KPehHrAeik4O" class="btn sm admin-only lock-blocked" onclick="applyTemplate('local-fallback')"><!--pnid:QoGqOuOHV1BKBup9ywhaP7-->导入</button></td></tr>
+            </tbody></table>
+            <div data-page-node-id="dkTfUfRCVyoZzxgzIdybI5" class="note" style="margin-top:10px"><!--pnid:vHuRKa1NA0D5Chxsbgflhf-->规则 R-09：变更前后自动生成 ConfigSnapshot；评测冻结态拒绝编辑。</div>
+          </div>
+        </div>
+      </section>
+
+      <!--pnid:Mck35woaHul35Egepdia1P--><!-- ③ 切换解释 -->
+      <section data-page-node-id="PaNFgCDHqcXT0wBCGxkqH6" class="page" id="p-timeline">
+        <div data-page-node-id="vtn1VX5bA734mPXEqdFWk0" class="page-head"><div data-page-node-id="hEA1FsXlpXndlOIUleNNyg"><h1 data-page-node-id="ZmHaxJB7lUYZlP21bCQTUK"><!--pnid:A7qtGSEVxRtyPIdBnlUoCu-->切换解释</h1><p data-page-node-id="quZt6MJvpLGeDq8Ile7bAU"><!--pnid:JexPwBClNDoTp1LtM8Ytr8-->为什么换 · 上下文有没有承接 · 如何锁定本轮模型</p></div>
+          <div data-page-node-id="yztjPkeKanTRBO2mpJpeh8" class="row"><button data-page-node-id="tnQFCbzfwx9hMc8mxrbNwE" class="btn sm" onclick="setFilter('all')"><!--pnid:ZmvZNAsTKR7y2gziJQ1Mlk-->全部</button>
+            <button data-page-node-id="DUJ8Di0JlTYo75dmuaJW1e" class="btn sm" onclick="setFilter('proactive')"><!--pnid:JvlD97mugQ2TdnLmZFNhXp-->余量预警</button>
+            <button data-page-node-id="mAjlduOhQim189ohzkop2k" class="btn sm" onclick="setFilter('429')"><!--pnid:lWPPknLwd4DkTKimS9SKyG-->429/失败</button>
+            <button data-page-node-id="1FhAcudHoCtDUZ6r791MoH" class="btn sm" onclick="setFilter('midstream')"><!--pnid:qSDo7AYZm7gHrbhYBwtMQN-->首字节后中断</button></div>
+        </div>
+        <div data-page-node-id="yNNoQyhnWgwyRiUmnxSdr9" class="card"><h2 data-page-node-id="RtJRkXlF1x6zc9HCE2Moiu"><!--pnid:ANr8lV5FgIczkwqdl5TQNq-->会话亲和状态条 <span data-page-node-id="p3GX2mpm8k00maPETTnIqC" class="hint"><!--pnid:s7HX1JhTOvOrpXGYNzdi0l-->EX-32 · LKGP</span></h2>
+          <div data-page-node-id="DSBzaxwYLnJCK2DgiYtNUT" class="row">
+            <span data-page-node-id="HJHMd8jVXojEfAs3SQFsqg" class="badge b-blue"><!--pnid:UF7ryCXaY6F8yHgxwJPvhl-->sessionKey: <code data-page-node-id="l4TGdeOyzlFUnpS5Epm230" data-pnid-children="U4EgNlwnNV3zjk0gLkNQZM" id="sessKey">h:9f3c...a21e</code></span>
+            <span data-page-node-id="GEsVf6iJNoNCm10cShe9xO" class="badge b-green"><!--pnid:nhoTebMEPJSYHKMRdP63SY-->锁定模型: 智谱 GLM-4.6-Flash</span>
+            <span data-page-node-id="wYzgUOrdlTnpbFxww4RFpQ" class="badge b-gray"><!--pnid:lfld75vm5qggx3aaduVZ6D-->剩余粘性 24:18</span>
+            <span data-page-node-id="H1IWyRGUsw9DmbgIIaAPuQ" class="badge b-amber"><!--pnid:pJl3JhaFIJpbN7cujUrUVH-->活跃免费池余量 62.8M</span>
+            <span data-page-node-id="dmVZSTrewnYjsbWMTeU4bL" class="space"></span>
+            <button data-page-node-id="g73epo7KL17dvS3vUcudNK" class="btn sm admin-only lock-blocked" onclick="toast('已固定本轮模型重跑：临时提高粘性，未修改全局 combo')"><!--pnid:87M6inPngyGxU6L5cKpWgF-->固定本轮模型重跑</button>
+          </div>
+          <div data-page-node-id="sO3Mu9PIWUVCnFkmGJFUB8" class="note"><!--pnid:riO0jQDz77vkKr6eCdmn9S-->sessionKey 优先取客户端透传；缺失时按首条用户消息哈希兜底并在此标注。</div>
+        </div>
+        <div data-page-node-id="XJkupMA2Viq7x3eUIoKo3m" class="card"><h2 data-page-node-id="gGoqv4tujlctppsV4zAUMC"><!--pnid:a57k8VCNYjNv74e1iLY3VE-->请求切换时间线 <span data-page-node-id="WsUJ8MKW3BzXrvD9pM9w3O" class="hint"><!--pnid:fxwY4pVV436vodLgZ9BpNP-->点击条目展开可解释依据</span></h2>
+          <div data-page-node-id="xPA9LnMFxujLsMgvBqaa5y" class="timeline" id="tlList"></div>
+        </div>
+      </section>
+
+      <!--pnid:hFt1NmFxuGqo0g2oiJGJ5n--><!-- ④ 用量与额度 -->
+      <section data-page-node-id="wNIbVdjpebsAJqAn9ZSv2T" class="page" id="p-usage">
+        <div data-page-node-id="bKphE4XTFib71cnqDVXKVe" class="page-head"><div data-page-node-id="p0Yy4ujtyozsozL8VDYzmn"><h1 data-page-node-id="S3ocY3OKpCCzRBzWN40VFL"><!--pnid:eAuVIOLqBKoMV2xJ82rzsx-->用量与额度</h1><p data-page-node-id="2W4SnGkl2lbG9y1xHX0u2M"><!--pnid:C01cKNRMh41yjFJ6LNzM2z-->只按实际应答模型归因 · 预算按池去重</p></div>
+          <div data-page-node-id="TLOqThLeK1vkL8ZdBNtnhh" class="row"><button data-page-node-id="PCqxbIQZHqW8ZHzkRcBuaw" class="btn sm" onclick="toast('已导出脱敏 CSV（Key 与 prompt 已打码）')"><!--pnid:lFFp2YRgCT1RVk31CGQOBJ-->导出脱敏 CSV</button></div>
+        </div>
+        <div data-page-node-id="rzGEcaelC6yDSKO2KCvJOp" class="state-demo loading"><div data-page-node-id="N4Oa5LLatRQs5K13UvCoCr" class="card"><h2 data-page-node-id="MxqKoQdRiHUfqpwwk1C56O"><!--pnid:TI54yahoPElnLve5SRRWzm-->加载用量…</h2><div data-page-node-id="Oc076BtDLse7WUpmrTf3Hq" class="skeleton" style="width:80%"></div><div data-page-node-id="FnDymIChUhZLNevsO8W2Ww" class="skeleton" style="width:60%"></div></div></div>
+        <div data-page-node-id="WZewA1NUVYyW1jnbRaMFxt" class="normal-only">
+          <div data-page-node-id="d2mZxaRgjriK6pEjaoppk0" class="card"><h2 data-page-node-id="la5ZUUlRMDa3xqCMxLyFkK"><!--pnid:oDuz0M21siatxTaq6tlTDD-->实际应答模型分布 <span data-page-node-id="kUNROMgTVSCZj9Xp4mf3F1" class="hint"><!--pnid:Kv6c1aQd3crgtp4OKmoXYE-->归因依据：X-OmniRoute-Model / Provider</span></h2>
+            <div data-page-node-id="a4GNdAh7U5S8nWYpg9WhHL" class="stack"><div data-page-node-id="W9xrCBrm3XWyIiujmiqs6t" title="智谱 48%" style="width:48%; background:#2563eb"><!--pnid:TU42TNGH1O2sp8C2P8534P-->48%</div>
+              <div data-page-node-id="AtfjZNmdRX46k42EOIGsY9" title="魔搭 31%" style="width:31%; background:#7c3aed"><!--pnid:CfMIMSsEmuafuShTUiHbVU-->31%</div>
+              <div data-page-node-id="wsR98hJ85y8fJeROdfP7My" title="火山引擎 14%" style="width:14%; background:#15803d"><!--pnid:DP1HprEhNPFVYVtAaoiMlt-->14%</div>
+              <div data-page-node-id="ZjxGhR77VYw8ue1XZc7Y7k" title="Ollama 7%" style="width:7%; background:#b45309"><!--pnid:LqKbLWqZDEgsSqLmeBZUob-->7%</div></div>
+            <div data-page-node-id="Ar55a05Hi9xZn8FvyBU1UV" class="row" style="font-size:11.5px; color:var(--muted)">
+              <span data-page-node-id="qPLxy8qiUaDqb2KTFUC1Vl"><!--pnid:ivBv9LDQylvmnwZxO57hk1-->■ 智谱 GLM-4.6-Flash 48%</span><span data-page-node-id="ig3lcgnv06NE6PkKa6hiIc"><!--pnid:dpdPXgdbS6ntm6KqdUCCco-->■ 魔搭 Qwen3-32B 31%</span>
+              <span data-page-node-id="kIoyzXF3qb3BfMksfQkyfr"><!--pnid:34cwaZAgC6uvTBV4irglFP-->■ 火山引擎 14%</span><span data-page-node-id="liYF4aLeMTSauBs4NB42Wu"><!--pnid:GoqSFWVBIy9vwDuITqU5DM-->■ 本地 Ollama 7%</span></div>
+          </div>
+          <div data-page-node-id="mkcmarEBPcwSNp5h2Su6hO" class="grid cols-2">
+            <div data-page-node-id="Qv6DNYCftx52HApUdAwYDH" class="card"><h2 data-page-node-id="SNkpFANQTHikcxWvteRReZ"><!--pnid:OlQ8SzA4qUAcUQXBfoyETW-->免费池余量 <span data-page-node-id="dKIGPu22iumIhHYXOaQWvZ" class="hint"><!--pnid:X55jl1o184jXi8TrNcnVrG-->池去重 · 赠送额度单列</span></h2>
+              <table data-page-node-id="JAw7CmLmxPypdT2ff5RW7x"><thead data-page-node-id="LfAk490FQ63XNuDwffu6RX"><tr data-page-node-id="hT8ZiEJjgtkTahs4PirNHB"><th data-page-node-id="k7tbfYCMYumAU5tQBdKA2L"><!--pnid:DFX8FjCrUyJWmB3xCtQvSa-->额度池</th><th data-page-node-id="lsNDRIqT47MGPXxfd662o2"><!--pnid:oiqhcHmEutBavpoM3SZTjg-->剩余 / 总额</th><th data-page-node-id="krzRosIosFsnCRkhZf27db"><!--pnid:WfpqaBImlE2WxyIpU3wdae-->进度</th><th data-page-node-id="A1NAQFFLaR6x1GJLfrwD55"><!--pnid:pigDxI9NomBdfQQ8zQbHqL-->预测触顶</th></tr></thead><tbody data-page-node-id="sXsJ4AWLL6cVNVND58Ux5v">
+                <tr data-page-node-id="W0GUSlnnipnb8i1k04xpqy"><td data-page-node-id="aCR4E7ep5UmGfPSbZK10t5"><!--pnid:o3X7lOO706zhulsmdUBx7E-->智谱日池</td><td data-page-node-id="PkHMnJFvFnhaXRGvp7qLhW"><!--pnid:Sj6I6ZT6fR7NtNMJie55Jx-->18.2M / 30M</td><td data-page-node-id="bNAvEAJfLlLHGUYl7SukCE"><div data-page-node-id="yJmbLzRaFwwUJoemNyYywp" class="bar warn"><span data-page-node-id="2YPITPWdHiYyAntvT7qHpC" style="width:61%"></span></div></td><td data-page-node-id="vZYGbsnWxQxZEQdKzg8lNo"><!--pnid:MgFNO4gSDqqDKkIkVrf8Gs-->今日 21:10</td></tr>
+                <tr data-page-node-id="17To6B63SnajntEYuaT9T1"><td data-page-node-id="jKNGngyRV3hSrxDkrT0hia"><!--pnid:0hAEwjHoVFSFCJU6cLPHiu-->魔搭月池</td><td data-page-node-id="pRP5jValnIs0DS16sxzi1y"><!--pnid:bBZVQPJp4nIiWE4qBiS2v8-->44.6M / 100M</td><td data-page-node-id="bSoHA2WrL3WghAODKgqDXw"><div data-page-node-id="TvK2WBBRTodCJSbiOVOFsk" class="bar"><span data-page-node-id="LdkdY01wNEadqampfiSRrs" style="width:45%"></span></div></td><td data-page-node-id="JmH6TUsTrScBwz0naEO2G5"><!--pnid:Rmp2jBpAq0TfZgpMeU93iX-->12 月 8 日</td></tr>
+                <tr data-page-node-id="TGzZnZWEtUMvdi0OfIti9f"><td data-page-node-id="6RTbVKz0en8mu3eT4jc4Yf"><!--pnid:d3iTji2SjiXOx8wnT7O9LX-->火山引擎日池</td><td data-page-node-id="LRYiaVfaxrmRMA3GNeDwAl"><!--pnid:EUtBlwQPuzZ62QMGHfbo1y-->3.1M / 8M</td><td data-page-node-id="bNjil1e8TREeQSwhcquHXH"><div data-page-node-id="DhWiZ4W6GJvD5QoWBOy6bS" class="bar bad"><span data-page-node-id="Xr0tzmCH78y4KKTT6UYMfZ" style="width:88%"></span></div></td><td data-page-node-id="RBb7g3lsA5wEKb8TyHZQ8i"><span data-page-node-id="2l5mWGod7pX6g4ZHK4mjOB" class="badge b-red"><!--pnid:GtkNuvEdGCZ6QRoYL6D1no-->今日 19:40</span></td></tr>
+              </tbody></table>
+              <div data-page-node-id="2SH7Fyixfq6SZ4fjzlWsd8" class="note"><!--pnid:KotzGoKkCUyrwNcz7l1GtX-->触顶预测基于近 3 日消耗速率，为建议值而非承诺值；样本不足时隐藏时刻。</div>
+            </div>
+            <div data-page-node-id="8T7TIKpDUQvJmHd4CNXqoT" class="card"><h2 data-page-node-id="PujiMXm90U6bCoveWIECcj"><!--pnid:rd4fBc5LkTxUsMqcNNQLWW-->按平台 / 用户分摊 <span data-page-node-id="3lJJQsEeXgZvXlNZt63cas" class="hint"><!--pnid:4rPe33mzR7Y29RIuWcRkPy-->配合 Budget Rules</span></h2>
+              <table data-page-node-id="tDOlxnzBKAw36kKiRH4o2b"><thead data-page-node-id="8yEjpeDSR8BrgVKKUMJgwg"><tr data-page-node-id="jZ9AeUNTwNNN0Q0zKGZl9F"><th data-page-node-id="1zhheT18hRxhWitXrGLPJb"><!--pnid:al6UGddmcAYaIA19Knn16X-->平台 / Key 组</th><th data-page-node-id="UBcm3bjwFVd8Jtfq8TFgsG"><!--pnid:I9L2CYs8hjW11bovFmQLDN-->今日 Token</th><th data-page-node-id="osbk2bpi98SQbRiqeNra0w"><!--pnid:sbIWszNPzUL88b4OWHyv5Z-->预算上限</th><th data-page-node-id="kB4IPrbBbLOKcORTs2jPoj"><!--pnid:jM5xjWMjlhRJ9wM8h6bcV5-->状态</th></tr></thead><tbody data-page-node-id="p1uL4OYxHZbJqyGWzKCe6M">
+                <tr data-page-node-id="YT9qrASDTUdELAUSOoeZnl"><td data-page-node-id="myjk8SGS3K8VBWJfw71uv4"><!--pnid:tXjlBtXotarXrDh9cjqUGW-->WorkBuddy · 主+辅</td><td data-page-node-id="4449sKoyoCCbuixSDAd84r"><!--pnid:xdLZmeUt6xQF1eXSzLghA7-->21.4M</td><td data-page-node-id="gdrnBLwem41sHlEAwIMEJu"><!--pnid:zG1HkZJEgcBb6myVfMslNB-->30M</td><td data-page-node-id="FwLRo96AJo0Li5rh3vyXrK"><span data-page-node-id="T6I51GILIYWeCRUN3bhYYQ" class="badge b-green"><!--pnid:qOFhRM3oXktZPYdA4yJyWu-->正常</span></td></tr>
+                <tr data-page-node-id="RfXzi5t4AwZECxv8az4F2V"><td data-page-node-id="eFuwatoqOtwN7vEYuvKsLL"><!--pnid:UaQGvDvtMtBmLe1PoYzYdD-->dsh 编码</td><td data-page-node-id="s2OWM6eQNurBPU120jmcLu"><!--pnid:OeIp3MirL417RjtETVPD2z-->14.8M</td><td data-page-node-id="KANvH7hXBdwBXKW8ClyJ0Q"><!--pnid:3MuE0ORs8O2EyjdRPzMwLo-->20M</td><td data-page-node-id="AwuLZlxPUWk3fDmCafvmeN"><span data-page-node-id="re9g4pNepNHQRbWi9zN8re" class="badge b-green"><!--pnid:URhZoFESfcmns1pUSPz29i-->正常</span></td></tr>
+                <tr data-page-node-id="y4v8D0dKPFOMh5zTZPsJcU"><td data-page-node-id="muZhaT70vgQIBrGmFg8l3P"><!--pnid:Q47mwrCvfWg6ho2ZB1Rw7N-->飞书 aily（P2）</td><td data-page-node-id="ywib9NqRF5CbKzjj62949g"><!--pnid:oJ0nEufqs8FcfgLMbuWeHj-->—</td><td data-page-node-id="PEUvKo3nlg2MutiWjBVlQA"><!--pnid:zG3F5N7aod5S5t390rvedj-->未建规则</td><td data-page-node-id="gbodtJMCmg0aAMauHJvTI2"><span data-page-node-id="GlGMh16rQ08Uq0MuPxsnmT" class="badge b-gray"><!--pnid:wlUULkPQ5IAZM2hIu826Mc-->未接入</span></td></tr>
+              </tbody></table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!--pnid:vkLQiOuFhAVxErXmqMI3b6--><!-- ⑤ 客户端接入 -->
+      <section data-page-node-id="U7ShlaCErwHULyLARq59i4" class="page" id="p-connect">
+        <div data-page-node-id="z8ErmDygLo6YcSEkFMI4Id" class="page-head"><div data-page-node-id="v2MO6sDeZWFmbhOQMBRNZV"><h1 data-page-node-id="8YjaqivnR8BmVvp8HcKyY6"><!--pnid:QsgOW7TquZl5X0pRSF7llD-->客户端接入</h1><p data-page-node-id="01YT8QXQqNYiQACMakFD38"><!--pnid:BqNtHpxCVzNhLVQktwVh97-->一键生成配置片段 + 主/辅模型双指向自检</p></div></div>
+        <div data-page-node-id="vEq5dKoDvG75G3gQFOyjqH" class="card"><h2 data-page-node-id="vH6LA3yNXyUG3Aw5zxza2e"><!--pnid:GbMqkxVQrU9nOjg9hFATrj-->选择客户端</h2>
+          <div data-page-node-id="boxGtTwh19uy5LcAMWZOWf" class="row" id="clientChips">
+            <span data-page-node-id="nxSZR1nql05WXRQFz04TlO" class="chip active" data-client="workbuddy"><!--pnid:1zz4mJIN6ZjXbFmwI8GVjY-->WorkBuddy</span>
+            <span data-page-node-id="yVsEhHmwzCaPsw354UlKPK" class="chip" data-client="dsh"><!--pnid:dmk2AZjwuxc5GMfTDJ4clb-->DeepSeek Harness (dsh)</span>
+            <span data-page-node-id="78W78o0eL3o7UuhPN8KmJu" class="chip" data-client="feishu"><!--pnid:CXD7UUbXh8Yx1JPxyJ9PwQ-->飞书 aily</span>
+            <span data-page-node-id="RyEWtHmeCIagtio0gjbcne" class="chip" data-client="doubao"><!--pnid:F6WtKhWww5UHeXUyDYxWV5-->豆包工作伙伴</span>
+            <span data-page-node-id="eTxx0zBrSztLycKq2Kke2p" class="chip" data-client="agent"><!--pnid:h80VHqARGjChSl6fmXLOst-->开源 Agent / MCP</span>
+          </div>
+        </div>
+        <div data-page-node-id="S9hh7j79ZodUnTzqrkaqaE" class="grid cols-2">
+          <div data-page-node-id="qDeV678qh1U5TsBBq8bVc3" class="card"><h2 data-page-node-id="mjh6WJSWttd4kaLUc570Zq"><!--pnid:RYz0XqttneOOLCqg8mX0k8-->平台硬约束与自检 <span data-page-node-id="lixxGio7AHv99jAkpnHcif" class="hint"><!--pnid:HRhy78t6VK9gOFsgLK1Bwt-->PR-05 / R-08</span></h2>
+            <div data-page-node-id="88gSinioyTTShirzQJRO1x" id="clientConstraints"></div>
+            <label data-page-node-id="PbLBwOAHGzzm0UZbQNEriO" class="row" style="margin-top:12px; font-size:12px">
+              <input data-page-node-id="Xuis33zb8r3ks32TpmiuWJ" id="auxMissing" type="checkbox"><!--pnid:0GKf78xhPVRfkyFwE2Rzyn--> 模拟「辅助任务模型未指向网关」（观察自检阻断）
+            </label>
+            <div data-page-node-id="f3xq6dLnhA4lmjNeHXGPV9" id="selfCheck" style="margin-top:10px"></div>
+          </div>
+          <div data-page-node-id="MDFiv2xlo5WT0dSs55wtt0" class="card"><h2 data-page-node-id="9azNH8ISe50MKLN8Xgtj9a"><!--pnid:fC6OFtXRlNcmP570gXWfNy-->可复制配置片段 <span data-page-node-id="ydUloaqMv0vcIL2d6h60M9" class="hint"><!--pnid:J0wQGSt7izROPPGaNswZbf-->导出默认脱敏 · 复制明文留审计</span></h2>
+            <pre data-page-node-id="5yhijnKPbD0Y0sCWK9Sjqb" id="snippet"></pre>
+            <div data-page-node-id="iIS0LUv7FaQDTqBguaUZfP" class="row" style="margin-top:12px">
+              <button data-page-node-id="owqQdqmjnvy3k4HtukSz18" class="btn primary" onclick="toast('已复制脱敏配置片段到剪贴板')"><!--pnid:iohrXYGbjy50zWmNYaWZwU-->复制片段</button>
+              <button data-page-node-id="yi4TXAgOtpArGDuODHGaSS" class="btn admin-only" onclick="toast('已复制明文 Key（已写入审计日志）')"><!--pnid:0Dg7ae4s47yGp0i9kL9guk-->复制含明文 Key</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!--pnid:Qt1LthxHYkcJifkRuScLlj--><!-- ⑥ 治理与安全 -->
+      <section data-page-node-id="mWaY8Vaac6oRAOauKKGoWF" class="page" id="p-governance">
+        <div data-page-node-id="HvOVXr8uiW1UmorVLvY25i" class="page-head"><div data-page-node-id="5rCjcX58RthY2zQzfrOB9F"><h1 data-page-node-id="N1oXGBEn2dQp8ANnZMy8mh"><!--pnid:c09iyCXesE5PUtxXjQB50c-->治理与安全</h1><p data-page-node-id="Qoh2u5Lvb7p1jUrXl9A626"><!--pnid:kjWXQJO7J1Jo4jZIDevD79-->一平台一 Key 一 combo · 自动隔离 · 分级权限 · 回滚</p></div>
+          <button data-page-node-id="CsrxIr21spNHx2Lqh5IcqC" class="btn primary admin-only" onclick="toast('已创建能力收敛 combo + 独立虚拟 Key + Budget Rule')"><!--pnid:TH98VrRHkoFcqycRaDXcp8-->+ 自动配对新平台</button>
+        </div>
+        <div data-page-node-id="Qj5wHDK9z5y1Uhu7tv81QX" class="grid cols-2">
+          <div data-page-node-id="xE98iJgqbjZ1FuZaTcG9Xg" class="card"><h2 data-page-node-id="RTvkuj6lITh3s0AkIUcHi0"><!--pnid:aZgoFlyOMGE1dsLesMqO88-->虚拟 Key 与预算规则 <span data-page-node-id="7BH5NmDkz10u2krGzXJONf" class="hint"><!--pnid:VYQxuhpmMKR1NB7d85pbTk-->v3.8.56 Budget Rules</span></h2>
+            <table data-page-node-id="YN2mglYDoFWp7FWZWIKGom"><thead data-page-node-id="QGFAalKO6GeejonoFEJbnm"><tr data-page-node-id="0P6zCNzyMjSIAD6PSUMOdd"><th data-page-node-id="34l3m6jUZrjl68R8pmHnV1"><!--pnid:SiwkbsyzqPfifXgUzvlQop-->平台</th><th data-page-node-id="cJVBVrlQOsuOI87OAs0BmY"><!--pnid:SY3bjNmXkOAPy4vV1oGytW-->虚拟 Key</th><th data-page-node-id="jbdX2b4wETrT5xJa5e8Uxu"><!--pnid:f6r4FlFVSVXuukymGDgnAS-->绑定 combo</th><th data-page-node-id="c5SiN720MVS6ErKe7yfmfG"><!--pnid:WClKVCpK6PF9tUCeB1veS1-->预算规则</th></tr></thead><tbody data-page-node-id="FGlna2BtGseZdjiZPomHNv">
+              <tr data-page-node-id="7qYhimPVWFZMfoxJl9sNvb"><td data-page-node-id="GmhJngw0NOqQCaQlCXZpbc"><!--pnid:r1HLjuQxAqBI5ZAnUOJfPt-->WorkBuddy</td><td data-page-node-id="nuOmj682dNDrB37wAmE5SD"><code data-page-node-id="ju2Kn6V0Y9REHjpY84kSDU" data-pnid-children="PdRhXvDbfJVTZ6kcEKT4EU">olx_wb_••••7a</code></td><td data-page-node-id="KF2DeAXd6sqVnUOizXEyzN"><!--pnid:Dt53uTiw7T3Wmt29k0BZsZ-->workbuddy</td><td data-page-node-id="kthNNYm5VMU228Qi69yJNm"><!--pnid:AcIiFZsI4Oc4eN3K8x76UM-->30M/日 · 主+辅双指向</td></tr>
+              <tr data-page-node-id="KlpPqfschqsrthdFGrQn5l"><td data-page-node-id="o7VLrT170S9nk83gq9I7IZ"><!--pnid:4HugrgeeH0BUotLnKXJV1c-->dsh</td><td data-page-node-id="SxzUs0bWnnBmfUZ4NqkT6p"><code data-page-node-id="TUSNWPWV9NKGzVcVDYnYAH" data-pnid-children="zCV2RCjZJWsyBSWNSlMLbQ">olx_dsh_••••2c</code></td><td data-page-node-id="LgqoydfNF8MLCgW2mV1igP"><!--pnid:ALTNMJ46aG6Ao4uVtuyhyF-->dsh-coding</td><td data-page-node-id="Zofb92riD3Zgwu63T6nWVW"><!--pnid:WuDyFeZQoO9tp68CrG5naF-->20M/日 · 按人上限</td></tr>
+              <tr data-page-node-id="XX8Oq1JONSv7z0Q3V0BWNZ"><td data-page-node-id="eHFm6xjpH2eNnwyhK9GXAA"><!--pnid:MCv7gTTTqxl3plEwrZvEzE-->评测</td><td data-page-node-id="sKxVxzCOvXz0HZvNc9U80P"><code data-page-node-id="RGZdUsDt0PJMWecw1bmmIu" data-pnid-children="y6jzqPMuJkPHYVHTqTywZB">olx_eval_••••9f</code></td><td data-page-node-id="pEcTj3eaqtKJmpn7PsNyxQ"><!--pnid:ISNXxKPw0NMiz13oUgSg1c-->eval-locked</td><td data-page-node-id="1AnJ3Z0zKgEiPADfkIGfg3"><!--pnid:2ECGqh9YAYdXoihvswLpJt-->独立 Key · 禁 failover</td></tr>
+            </tbody></table>
+            <div data-page-node-id="S4qHsQAUV5yUihFmy4ehdH" class="note"><!--pnid:2QHX7jKO4NnciRLdelQ9R9-->不放开全量 auto；Viewer 不可导出含凭据片段。</div>
+          </div>
+          <div data-page-node-id="psxeK1ZpvVJXIKtmR0xiQq" class="card"><h2 data-page-node-id="ZhASrUoPWiXpTVxC8kN7zy"><!--pnid:2OqAyuHLeVz17frIbF9TLQ-->异常隔离与恢复队列 <span data-page-node-id="Tdy2HkUE4zWm9bIKb4gW2v" class="hint"><!--pnid:CS3q6V5WfkUVeYGkWdqXnz-->先自愈，恢复需 Admin</span></h2>
+            <div data-page-node-id="5TRH6018nvcTZic2V1KJv5" id="isolatedList"></div>
+          </div>
+        </div>
+        <div data-page-node-id="k4J6gimmibVfgkhDVfKE2j" class="card"><h2 data-page-node-id="kkdzBKk86c3o7AncLsWI2A"><!--pnid:tMxpFsHHWCJexOBUv581an-->分级权限矩阵 <span data-page-node-id="z2zjLo7TJEeohzVL1jinZM" class="hint"><!--pnid:wHl61onBOYgG69kn0KCxps-->用户能做 ≠ Agent 默认可做</span></h2>
+          <table data-page-node-id="2czEbTlhPaBF3f4w63lmVn"><thead data-page-node-id="G7dPjSQL7OTBWZPcPFBRtb"><tr data-page-node-id="SavZtefFKzpb2xfV7usF6V"><th data-page-node-id="Sfs0tQemM11lj6aBow0qQo"><!--pnid:kFcGZO4XJW0QRotUwQlCKL-->Role</th><th data-page-node-id="K1XCTC8t1tNdjDo3dK6Azd"><!--pnid:UM8qKMNJa1lQKYqymMH8p6-->总览/解释/用量</th><th data-page-node-id="hn0W24dLYKQ6fJpemGom4S"><!--pnid:eWBtwYrioAEER5x13S4I8x-->combo 编辑</th><th data-page-node-id="HuOA8Edxtr1SeFIy22Eokb"><!--pnid:FRHXctoY4ti1j60KCaT6VS-->Key/Budget</th><th data-page-node-id="V46LV9sbwu4tpMM8gIrehz"><!--pnid:G9Tg3ZTr7XAG9bdDXaxbqO-->隔离恢复</th><th data-page-node-id="czHr0HFmhjkXUNaxiaSdEo"><!--pnid:a1r3Sxi64PpLmkNl7HyHsH-->快照回滚</th><th data-page-node-id="u51vAcW1MPdmRt7oNUTLnu"><!--pnid:ItKiRlziQcvuRQv3ZUxWeA-->Agent 代理</th></tr></thead><tbody data-page-node-id="qEV2pc8g3jwOXpI8crwhkr">
+            <tr data-page-node-id="nWTuzcsH5rYTLPWuLk9jgq"><td data-page-node-id="lPYy2g9RyfOp2I5fNBka6W"><b data-page-node-id="CcJAcNYkeM2VnynehvBz4J"><!--pnid:YvgccgzitqwhyRmqovLyEh-->Viewer</b></td><td data-page-node-id="fF2OeQdKaofR71gJVD3lOj"><!--pnid:z9KfICdFQp9DK425e6O8mv-->读（本平台）</td><td data-page-node-id="Rcx6EyTxbq4dmuocyi4VqO"><!--pnid:GOvJxNDT0WnIpKHDy1CF8y-->❌</td><td data-page-node-id="geBkwknL6v7JFtO9xNMgoC"><!--pnid:Cs3hup1NH1EmOryem9ePdR-->❌</td><td data-page-node-id="7LJkwVCzbkbyQLumAlR2t8"><!--pnid:Rb85KntIACCnRIE2KQi2hi-->❌</td><td data-page-node-id="FSojlX3ImzI79pYfW9eyCd"><!--pnid:wgi2J2M7PRXKn2SKATuuBv-->❌</td><td data-page-node-id="ndMypKvmPo9ECreqUsuY9v"><!--pnid:gTm4Z2xVjzYjeEFmGLkvjy-->仅 read</td></tr>
+            <tr data-page-node-id="o9KnIaUIkpDd04PVs3CyQ7"><td data-page-node-id="JLFsBVPGcYow58TUQYXd79"><b data-page-node-id="t8rlMYJaRGtmmdMZrgSUFq"><!--pnid:hJQ8H0QEznaSvf6PIOogrB-->Member</b></td><td data-page-node-id="SUzmlWhmOqdxqJouCPPuuN"><!--pnid:aiYGgX1eVBtlpET9wskoJo-->读 + 本会话固定重跑</td><td data-page-node-id="a4gqjC0EMjwukJJQJYy0Is"><!--pnid:VCYcDQ8vmETqcx3sP2nCbl-->❌</td><td data-page-node-id="PKnnCvGKtcg9x2ljyVRLGI"><!--pnid:9WilwiZ4h3yYlBKcvddPwH-->❌</td><td data-page-node-id="Bo4vJIOvz1DTghijUFGmfU"><!--pnid:PEfN1GprCN7ITTnj4vSPCz-->❌</td><td data-page-node-id="XBPnJV4Xw9y0UyASfP4rjq"><!--pnid:yIM7bWupcp3KtYdWGu2Pcs-->❌</td><td data-page-node-id="XtXLlZljMCro2D23kbEP5A"><!--pnid:QhdOcMjagKMZHbyKkacyxu-->read + 本会话重试</td></tr>
+            <tr data-page-node-id="56SHZp2LOWOo5nuHEK6yXn"><td data-page-node-id="7pC0zj09kSRFIZD95VMT4m"><b data-page-node-id="dGyehrnQVOx7FTl7kGA7Gp"><!--pnid:Ozzka5RRbDlg8UnElZnqCs-->Admin</b></td><td data-page-node-id="lwgTQlyS8FCeENgNGW9CWz"><!--pnid:c0X7jpsUyRczNRLJhvvt9Z-->全部</td><td data-page-node-id="JHmQpKu89pwDfhOJn4qRHT"><!--pnid:kPQWt8cTNaXK5MrbLtAQPE-->✅</td><td data-page-node-id="RNj2sjJNl3lFwGkSpofUJ0"><!--pnid:fRFpL94xFJaUZpAcFI4TpV-->✅</td><td data-page-node-id="Lcjkz1URrVqlwGh7QgKyfB"><!--pnid:9JUI9U6I2c950JNekxHFUQ-->✅</td><td data-page-node-id="VxRQkGVTYcXqM84nk75yTa"><!--pnid:lOOypIc3E9VJkly9eYN05S-->✅</td><td data-page-node-id="J3Y73a7CsAcHmCJJfuoaWl"><!--pnid:0QIX7DVabnk5kiFnA8CrKS-->写操作需确认+审计</td></tr>
+            <tr data-page-node-id="yJIRZwKFPuZbsdTuOk2kSN"><td data-page-node-id="deKDBCXvfVR2XDbfSHHU6V"><b data-page-node-id="nwxlejmYrBib21MEejKM4q"><!--pnid:kXGD71uQcSVpnGYbBybRqW-->网关策略</b></td><td data-page-node-id="dlZjYwBXm0DBnnWG1XkfKB"><!--pnid:B6ZQ8ixzVyZUaYr1kb77AV-->读运行态</td><td data-page-node-id="NYrm6fsnhPMB4tC5QEJ2JX"><!--pnid:akV8SSd4RO8BkomVLwtiP9-->❌</td><td data-page-node-id="vjVHh4XmcTIxuCoqmiNBH4"><!--pnid:4LDtiarLlpef1cdVD62jyU-->只读预算</td><td data-page-node-id="aZMT33B4gnHSX35rBnFhRw"><!--pnid:lp5L71oC0x8ltfBfSfxDT6-->仅自动隔离</td><td data-page-node-id="5wTuQu5pMVKoMf3hixRIj1"><!--pnid:cspcL9qcExV6X7KvGiXInV-->❌</td><td data-page-node-id="4nBatMzBpmqtvsHuVs4T4h"><!--pnid:POGvr05hvkKBXJl6GFCmU6-->不可恢复/改序</td></tr>
+          </tbody></table>
+        </div>
+      </section>
+
+      <!--pnid:bi8XRm3Er4LbEJ9bPAIgb2--><!-- ⑦ 诊断体检 -->
+      <section data-page-node-id="FVpmoikOgYeUgEX1NXuYKd" class="page" id="p-doctor">
+        <div data-page-node-id="M5CENza0zmOLLCc6qDWknJ" class="page-head"><div data-page-node-id="HfyUEkevuDJCO4z7I1Bw3y"><h1 data-page-node-id="fd6Q9fCygzUqDW9mLq4B21"><!--pnid:AFRYCKYf2Sv11CTY4OeCud-->诊断体检</h1><p data-page-node-id="ZGPx3A2y6QsHbYKsIGzwEh"><!--pnid:fsA7WVAy5Jc06PjEXLqk9P-->EX-27 五项必测 · 修复命令 · 升级预检</p></div>
+          <button data-page-node-id="92vS3zevuEKmHGFPeR5XmK" class="btn primary admin-only" onclick="runDoctor()"><!--pnid:Xbu10QOHdr9c45lxWKt7dE-->一键运行体检包</button>
+        </div>
+        <div data-page-node-id="dKb6Gbokq3D0CmWhuBpY6D" class="card"><h2 data-page-node-id="Uf8shVEg7b9AkbcoUQ6UJA"><!--pnid:lubPMjzYlNLMhx4LyJSitz-->体检结果 <span data-page-node-id="bUgymEVYiqxJGHaRhqKtct" class="hint" id="docStatus"><!--pnid:y5ANJGw7kWEzfxvh8V9y3u-->尚未运行</span></h2>
+          <div data-page-node-id="nr10hMhCYk1GnYgTk28fo0" id="doctorResult">
+            <p data-page-node-id="4e1tUZSwyqgLx82dwLyaXT" class="note"><!--pnid:KCYz3g8j4YEGCLp07HweVU-->点击「一键运行体检包」模拟 setup + doctor + P0 四项必测；体检期间不对未授权账户产生扣费。</p>
+          </div>
+        </div>
+        <div data-page-node-id="HX33qu81PFAAW51NDP6TZN" class="card"><h2 data-page-node-id="ZdQu23A7gTSYiMrVJOe4DD"><!--pnid:Rjdz3za8XrwTJZXfaBdLqW-->升级前兼容预检 <span data-page-node-id="lM7jBPsmPvzssBLZ0zFhzU" class="hint"><!--pnid:8hmRns0R1FScWA73bom1XC-->EX-42 · 应对单点维护风险</span></h2>
+          <table data-page-node-id="A9fxcXxgZ1urkuCMEavkkm"><thead data-page-node-id="y2suvCuA3zq1wOHVLicgsm"><tr data-page-node-id="iOMKpQX9kgULthBClNcvJo"><th data-page-node-id="KODFN6xzYKELfKGJkrArPb"><!--pnid:KEsy1M30Id79zzHAG8BEO4-->检查项</th><th data-page-node-id="lfDPTSP2x0UXT9YUAsJhyZ"><!--pnid:7FPn85VXYTrWa4MXrGlq0t-->结论</th><th data-page-node-id="Umm6xBfmplcpT0o6SJ6qrO"><!--pnid:Jds8kZMOpyfDVAESqtQ2lW-->说明</th></tr></thead><tbody data-page-node-id="x6oUnV4cEUCD1fAHfH6I49">
+            <tr data-page-node-id="lkp3rhwWx1qK6ZZnz6uO2e"><td data-page-node-id="uel9sByDXBIQcCFS8JO8O4"><!--pnid:xd2I26kreHXKKM806uiPBZ-->四协议 compat（maxTokensField / supportsDeveloperRole）</td><td data-page-node-id="ziPNj1UDi8gXCCaN6whBE6"><span data-page-node-id="jLJf2nDZw4Q8CrvyqC52Mr" class="badge b-green"><!--pnid:2NWhC4zSYGhXANswyyaYIn-->可升</span></td><td data-page-node-id="o7RHcNPlA17QJ9hlLLLzhL"><!--pnid:PLpZhMNGCj983kSB0uMVkv-->与当前 dsh patch 一致</td></tr>
+            <tr data-page-node-id="vlIBcDHfG4vKDGkTX4N6cE"><td data-page-node-id="7sScdZLmLpbNGDSTbaO3pk"><!--pnid:08f7uOKBaZBgNKg3HF9e0D-->combo 策略与快照可回滚</td><td data-page-node-id="YIEZ2iaFIVGzEnn7tFwEuu"><span data-page-node-id="fdkHxWtPKADpVCyFn1F7qy" class="badge b-green"><!--pnid:BM4k7z7E2b9TT5CtPv4EwT-->可升</span></td><td data-page-node-id="YbZQOWSyLIZEqqWGskpds2"><!--pnid:a8pmcJc8Zsm4M9CfsRjwxp-->已备份 #snap-20261230-04</td></tr>
+            <tr data-page-node-id="YiUtvmiZdnaRGs5OGdp73P"><td data-page-node-id="owWjKs8BeOh88lNinxBd3P"><!--pnid:2nfvbh48FfT0eWCSdo7tk8-->上游政策变动（近 7 日）</td><td data-page-node-id="ZgjI8XJzCIVP2ci73B97tZ"><span data-page-node-id="BgnWSupy8UZC87y1YEV53r" class="badge b-amber"><!--pnid:stGIC82bDmp3WsFj1nxFjA-->需调整</span></td><td data-page-node-id="7OD0BioDRgwMHSdmDH3wB8"><!--pnid:sgWaKwaeCxyjsG88fM6YK0-->1 家免费池日额度缩水 20%，建议降权</td></tr>
+          </tbody></table>
+        </div>
+      </section>
+
+    </div>
+  </div>
+</div>
+
+<div data-page-node-id="WqqySO7j1i6CiBI9BJyNe5" class="modal-mask" id="modalMask"><div data-page-node-id="TCv9yTTphr4FAVtlLmJsG2" class="modal">
+  <h3 data-page-node-id="8VJujQgkdI5AnDPxPr2Lha" id="modalTitle"><!--pnid:A5KCSG7NZKwpDqmv44b9Vy-->确认操作</h3><p data-page-node-id="CW5UCBnhcALDgkWd67j0NY" id="modalBody" style="font-size:13px; color:var(--muted)"></p>
+  <div data-page-node-id="FHmed28KqoSpp5Pqc4AwCQ" class="row" style="justify-content:flex-end; margin-top:16px">
+    <button data-page-node-id="4tQzFDF0E1qMe6EGCWN8Wc" class="btn" onclick="closeModal()"><!--pnid:PXlcjS67YwvPrrOL8ctbTB-->取消</button>
+    <button data-page-node-id="4rj6468cCv54vN9TlUjMZV" class="btn primary" onclick="doConfirm()"><!--pnid:Rj5Ot088WWiotx2prnTVKr-->确认执行</button>
+  </div>
+</div></div>
+<div data-page-node-id="LJNOIP4pHgzrzXKIaClxhG" class="toast" id="toast"></div>
+
+<script data-page-node-id="CUVaho0iHr6qwuXU5QafOH" data-pnid-children="3yo6yopkIvJs1YtUOrO7yv">
+const TARGETS = [
+  {name:"智谱 GLM-4.6-Flash", prov:"zhipu", tools:true, ctx:"128K", tos:"ok", note:"日池余 18.2M"},
+  {name:"魔搭 Qwen3-32B", prov:"modelscope", tools:true, ctx:"131K", tos:"ok", note:"月池余 44.6M"},
+  {name:"火山引擎 Doubao-Seed", prov:"volcengine", tools:true, ctx:"128K", tos:"ok", note:"日池余 3.1M · 19:40 触顶"},
+  {name:"硅基流动 Qwen3-8B", prov:"siliconflow(custom)", tools:true, ctx:"32K", tos:"ok", note:"健康分降权"},
+  {name:"本地 Ollama qwen3:14b", prov:"ollama", tools:true, ctx:"32K", tos:"ok", note:"未就绪 · 无限额兜底"}
+];
+const TEMPLATES = {
+  workbuddy:["智谱 GLM-4.6-Flash","魔搭 Qwen3-32B","火山引擎 Doubao-Seed","本地 Ollama qwen3:14b"],
+  "office-nonstream":["智谱 GLM-4.6-Flash","魔搭 Qwen3-32B"],
+  "dsh-coding":["智谱 GLM-4.6-Flash","魔搭 Qwen3-32B","火山引擎 Doubao-Seed","本地 Ollama qwen3:14b"],
+  "local-fallback":["本地 Ollama qwen3:14b","智谱 GLM-4.6-Flash"]
+};
+let targets = [...TARGETS];
+let snapshotNo = 4;
+let isolated = [{name:"某第三方中转 GPT", reason:"验活产生扣费 0.01 · EX-14 / R-04", time:"今天 18:12"}];
+let events = [
+  {id:"req-8f21", title:"余量预警主动切换", trigger:"proactive_headroom", from:"火山引擎 Doubao-Seed", to:"智谱 GLM-4.6-Flash", firstByte:true, reason:"日池余量低于主动切换阈值（余 3.1M / 8M），评分降权", score:"headroom=0.18 · health=0.93 · stickiness=0.86", handoff:"1,284 字符 / 注入 8 条 / 截断 0 条", latency:"1.42s", cls:"ok"},
+  {id:"req-7c04", title:"429 触发顺序接力", trigger:"429", from:"魔搭 Qwen3-32B", to:"火山引擎 Doubao-Seed", firstByte:true, reason:"上游 429（RPM 触顶），4 层 fallback 第 2 跳", score:"headroom=0.51 · health=0.81 · tool=pass", handoff:"962 字符 / 注入 6 条 / 截断 0 条", latency:"2.08s", cls:"ok"},
+  {id:"req-6a90", title:"首字节后上游中断（不可 failover）", trigger:"midstream", from:"硅基流动 Qwen3-8B", to:"—", firstByte:false, reason:"流已输出可见文本后连接断开；按 NFR-05 发 stream_error，不计入无缝切换", score:"firstByteBefore=false", handoff:"未生成交接摘要", latency:"1.77s", cls:"bad"}
+];
+let filter = "all";
+const CLIENTS = {
+  workbuddy:{
+    constraints:["OpenAI 兼容 <code>/v1</code> · 统一 Key","<b>主模型 + 辅助任务模型</b>均须指向网关（R-08）","稳定流式 Tool Calling 与 JSON 输出"],
+    snippet:`# WorkBuddy → 设置 → 模型 → 添加自定义模型
+Base URL : http://127.0.0.1:20128/v1
+API Key  : olx_wb_••••7a (统一 Key，已脱敏)
+模型 ID  : workbuddy
+辅助任务模型 : workbuddy   ← 必须同步切换`
+  },
+  dsh:{
+    constraints:["<code>omniroute launch deepseek</code>（core 级）","Node ≥ 24.9.0 · 上下文 ≥ 98,304","四项 compat 开关 + <code>auxiliary-model</code> 改道"],
+    snippet:`# $DSH_HOME/cordis.patch.yml（部署级 insert）
+providers:
+  omniroute:
+    baseURL: http://127.0.0.1:20128/v1
+    apiKey: ${OLX_DSH_KEY}
+    api: openai-completions
+compat:
+  maxTokensField: max_tokens
+  supportsDeveloperRole: false
+  thinkingFormat: deepseek
+  supportsMidConvoToolChanges: true`
+  },
+  feishu:{
+    constraints:["公网 HTTPS <code>/v1/chat/completions</code>（P2）","接入验证使用<b>非流式</b>请求","能力收敛 combo：推理 + 函数调用同时生效","需管理员配置；填上下文与 RPM/TPM；调高超时"],
+    snippet:`# 飞书 aily 企业工作伙伴 → 接入模型 → 自定义模型
+Endpoint : https://<your-domain>/v1/chat/completions
+API Key  : olx_feishu_•••• (独立虚拟 Key)
+模型 ID  : office-nonstream   ← 禁止全量 auto
+能力勾选 : 推理 + 函数调用（同时生效）
+验证方式 : stream = false`
+  },
+  doubao:{
+    constraints:["仅 OpenAI Chat Completions + Function Calling","<b>接口地址文档称从预置厂商列表选择</b> → 能否填自定义公网 URL 待 P2 实测","每人最多 10 个自定义模型；需 AI Plus/旗舰版"],
+    snippet:`# 豆包工作伙伴（待 P2 实测）
+前置结论 : 自定义公网 URL 是否允许？
+可行 → office-nonstream + 独立虚拟 Key
+不可行 → 改走飞书 aily 企业后台自由地址路径
+平台标签 : launch:doubao:<sessionId>`
+  },
+  agent:{
+    constraints:["四协议任选：<code>/v1/chat/completions</code>、<code>/v1/responses</code>、<code>/v1/messages</code>、<code>/v1beta/models</code>","MCP Server 129 工具","按 <code>launch:&lt;tool&gt;:&lt;sessionId&gt;</code> 打标隔离预算"],
+    snippet:`OPENAI_BASE_URL=http://127.0.0.1:20128/v1
+OPENAI_API_KEY=olx_agent_••••3d
+OPENAI_MODEL=workbuddy
+# Anthropic / Gemini CLI 可换对应协议端点`
+  }
+};
+let curClient = "workbuddy";
+
+function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');clearTimeout(window._tt);window._tt=setTimeout(()=>t.classList.remove('show'),3200)}
+function go(p){document.querySelectorAll('.page').forEach(e=>e.classList.remove('active'));document.getElementById('p-'+p).classList.add('active');document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===p))}
+document.getElementById('nav').addEventListener('click',e=>{const b=e.target.closest('button[data-page]');if(b)go(b.dataset.page)});
+document.getElementById('roleSel').addEventListener('change',e=>{document.body.dataset.role=e.target.value;toast('角色切换为 '+e.target.value+'：写入口已按权限矩阵收敛')});
+document.getElementById('demoSel').addEventListener('change',e=>{document.body.dataset.demo=e.target.value;toast('状态演示：'+e.target.selectedOptions[0].text)});
+document.getElementById('instanceSel').addEventListener('change',e=>{
+  const v=e.target.value,p=document.getElementById('proxyBadge'),a=document.getElementById('adminBadge');
+  if(v==='overseas'){p.className='badge b-amber';p.innerHTML='<span class="dot"></span>海外不可直连';a.className='badge b-green';a.innerHTML='<span class="dot"></span>管理接口已登录'}
+  else if(v==='all'){p.className='badge b-green';p.innerHTML='<span class="dot"></span>1 在线 / 1 不可直连';a.className='badge b-green';a.innerHTML='<span class="dot"></span>2 已登录'}
+  else{p.className='badge b-green';p.innerHTML='<span class="dot"></span>代理接口在线';a.className='badge b-green';a.innerHTML='<span class="dot"></span>管理接口已登录'}
+});
+document.getElementById('lockBtn').addEventListener('click',()=>toggleLock(document.body.dataset.locked!=='true'));
+function toggleLock(on){document.body.dataset.locked=String(on);document.getElementById('lockBtn').textContent='评测锁定：'+(on?'开':'关');
+  document.getElementById('lockBanner').style.display=on?'block':'none';toast(on?'已进入评测锁定模式：单模型、禁 failover、独立虚拟 Key':'已退出评测锁定模式')}
+
+function renderTargets(){
+  const el=document.getElementById('targetList');el.innerHTML='';
+  targets.forEach((t,i)=>{
+    const d=document.createElement('div');d.className='target';
+    d.innerHTML=`<span class="idx">${i+1}</span><div class="grow"><div class="name">${t.name} ${t.tools?'<span class="badge b-green">工具✅</span>':'<span class="badge b-red">无工具</span>'}</div>
+      <div class="meta">${t.prov} · 上下文 ${t.ctx} · ${t.note}</div></div>
+      <button class="btn sm admin-only lock-blocked" ${i===0?'disabled':''} onclick="move(${i},-1)">↑</button>
+      <button class="btn sm admin-only lock-blocked" ${i===targets.length-1?'disabled':''} onclick="move(${i},1)">↓</button>
+      <button class="btn sm danger admin-only lock-blocked" onclick="removeTarget(${i})">移除</button>`;
+    el.appendChild(d);
+  });
+  const bad=targets.filter(t=>!t.tools);
+  const vb=document.getElementById('validationBox');
+  vb.className=bad.length?'err-box':'ok-box';
+  vb.textContent=bad.length?`校验失败：${bad.map(t=>t.name).join('、')} 不支持工具调用，不可用于 WorkBuddy / dsh 链（R-03）`:'校验通过：全部 target 支持工具调用且无 tos: avoid 命中。';
+}
+function move(i,d){const j=i+d;[targets[i],targets[j]]=[targets[j],targets[i]];renderTargets()}
+function removeTarget(i){targets.splice(i,1);renderTargets()}
+function applyTemplate(name){targets=TEMPLATES[name].map(n=>TARGETS.find(t=>t.name===n)).filter(Boolean);document.getElementById('comboSel').value=name;renderTargets();toast('已导入模板 '+name+' 草稿，需点击「保存并生效」')}
+function rollbackCombo(){snapshotNo--;toast('已回滚至 #snap-20261230-0'+snapshotNo+'（配置快照可追溯）');document.getElementById('snapText').textContent='当前快照 #snap-20261230-0'+snapshotNo}
+function confirmSave(){document.getElementById('modalTitle').textContent='确认保存并生效';
+  document.getElementById('modalBody').textContent='将按当前顺序生成新配置快照，策略为 '+document.getElementById('strategySel').value+'，并写入审计日志。是否继续？';
+  document.getElementById('modalMask').classList.add('open')}
+function closeModal(){document.getElementById('modalMask').classList.remove('open')}
+function doConfirm(){closeModal();snapshotNo++;document.getElementById('snapText').textContent='当前快照 #snap-20261230-0'+snapshotNo;toast('已生效：#snap-20261230-0'+snapshotNo+' · 顺序与策略已下发')}
+
+function renderTimeline(){
+  const el=document.getElementById('tlList');el.innerHTML='';
+  events.filter(e=>filter==='all'||e.trigger.includes(filter)).forEach((e,i)=>{
+    const d=document.createElement('div');d.className='tl-item '+e.cls;
+    d.innerHTML=`<div class="row"><b>${e.title}</b><span class="badge b-gray">${e.id}</span>
+      <span class="badge ${e.firstByte?'b-green':'b-red'}">${e.firstByte?'首字节前':'首字节后'}</span>
+      <button class="btn sm" style="margin-left:auto" onclick="this.nextElementSibling.classList.toggle('open')">展开依据</button></div>
+      <div style="font-size:12px;color:var(--muted);margin-top:3px">${e.from} → ${e.to} · ${e.latency}</div>
+      <div class="detail"><div class="kv"><span>触发原因</span><span>${e.reason}</span>
+      <span>评分 / 依据</span><span><code>${e.score}</code></span>
+      <span>上下文交接</span><span>${e.handoff}</span>
+      <span>归因口径</span><span>X-OmniRoute-Model · 仅计 1 次请求</span></div></div>`;
+    el.appendChild(d);
+  });
+}
+function setFilter(f){filter=f;renderTimeline();toast('筛选：'+(f==='all'?'全部':f))}
+
+function renderClient(){
+  const c=CLIENTS[curClient];
+  document.getElementById('clientConstraints').innerHTML=c.constraints.map(x=>'<div style="margin-bottom:6px">• '+x+'</div>').join('');
+  document.getElementById('snippet').textContent=c.snippet;
+  const miss=document.getElementById('auxMissing').checked;
+  const box=document.getElementById('selfCheck');
+  if(curClient==='workbuddy'&&miss){box.className='err-box';box.innerHTML='<b>自检未通过（待修复）</b><br>「辅助任务模型」仍指向官方，摘要/记忆请求将消耗官方额度且不进入用量页。请同步切到 workbuddy。'}
+  else{box.className='ok-box';box.innerHTML='<b>自检通过</b><br>主模型与辅助模型双指向网关（或该平台无辅助模型项）；能力约束均满足。'}
+}
+document.getElementById('clientChips').addEventListener('click',e=>{const c=e.target.closest('.chip');if(!c)return;
+  curClient=c.dataset.client;document.querySelectorAll('#clientChips .chip').forEach(x=>x.classList.toggle('active',x===c));renderClient()});
+document.getElementById('auxMissing').addEventListener('change',renderClient);
+
+function renderIsolated(){
+  const el=document.getElementById('isolatedList');el.innerHTML='';
+  isolated.forEach((x,i)=>{
+    const d=document.createElement('div');d.className='warn-box';d.style.marginBottom='8px';
+    d.innerHTML=`<b>${x.name}</b> <span class="badge b-red">已隔离</span><div class="note">${x.reason} · ${x.time}</div>
+      <button class="btn sm admin-only" style="margin-top:6px" onclick="restore(${i})">一键恢复（需重过余额对账）</button>`;
+    el.appendChild(d);
+  });
+  if(!isolated.length)el.innerHTML='<div class="ok-box">当前无隔离模型</div>';
+}
+function restore(i){const x=isolated.splice(i,1)[0];renderIsolated();toast('已恢复 '+x.name+'：余额对账与验活通过，重新进入候选池')}
+
+function runDoctor(){
+  const el=document.getElementById('doctorResult');
+  document.getElementById('docStatus').textContent='运行中…';
+  el.innerHTML='<div class="skeleton" style="width:75%"></div><div class="skeleton" style="width:55%"></div><div class="skeleton" style="width:65%"></div>';
+  setTimeout(()=>{
+    document.getElementById('docStatus').textContent='完成 · 5 项检查 / 4 绿 1 黄 / 0 扣费';
+    el.innerHTML=`<table><thead><tr><th>检查项</th><th>结果</th><th>说明 / 修复命令</th></tr></thead><tbody>
+      <tr><td>setup + doctor 基础环境</td><td><span class="badge b-green">绿</span></td><td>配置、数据库、端口、Node 运行时与原生依赖正常</td></tr>
+      <tr><td>① 低额度/429 主动切换</td><td><span class="badge b-green">绿</span></td><td>首字节前切至下一顺位，上下文承接</td></tr>
+      <tr><td>② 首字节后中断行为</td><td><span class="badge b-amber">黄</span></td><td><code>stream_error</code> 已记录；决定 EX-35 是否投入</td></tr>
+      <tr><td>③ 压缩档位长对话</td><td><span class="badge b-green">绿</span></td><td>工具参数与 JSON 未漂移</td></tr>
+      <tr><td>④ 双协议 compat + 余额对账</td><td><span class="badge b-green">绿</span></td><td>0 次扣费，<code>omniroute doctor --output json</code> 可导出报告</td></tr>
+    </tbody></table>`;
+  },900);
+}
+
+renderTargets();renderTimeline();renderClient();renderIsolated();
+</script>
+</body>
+</html>
