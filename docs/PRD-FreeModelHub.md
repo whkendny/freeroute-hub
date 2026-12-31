@@ -1,11 +1,11 @@
 # PRD-FreeModelHub
 
-# FreeModelHub 产品需求文档（PRD v1.0 · Implementation-ready）
+# FreeModelHub 产品需求文档（PRD v1.1 · Implementation Status）
 
 > **文档定位**：研发、设计、测试与业务共同使用的验收基线。继承《产品方案-FreeModelHub-AI产品方案.md》（Blueprint）与《产品需求优先级与组合决策.md》（`PR-01~32`），**不推翻 D-01\~****D-10 已确认决策**。
-> **当前阶段**：MVP 设计完成，待 P0 实测；**尚未生成或运行自研代码**，本文不含研发排期、RACI 与发布计划。
+> **当前阶段**：PR-01~32 全量 32 项需求代码闭环；仅 2 项 P0（PR-05/07）待真实 OmniRoute 环境实测；Web UI 待落地增强清单见 §2.2。
 > **编号沿用**：`FR-01~24`、`NFR-01~11`、`EX-01~42`、`PR-01~32`、`R-01~10` 与总纲一致。
-> **编写时间**：2026-12-30
+> **编写时间**：2026-12-30 · **更新时间**：2026-12-31（v1.1 标注实现状态 + §2.2 Web UI 增强清单）
 
 ---
 
@@ -52,6 +52,102 @@
 | **P1** | PR-11\~24：模板库、解释卡片、亲和状态条、触顶预测、健康分、自动隔离+Webhooks、输出护栏、Key/Budget 自动配对、权限与回滚、dsh 接入、评测锁定、Ollama 保活、政策周报、远程 CLI 规范 | 首字节后续写（待 P0 实测）、多实例聚合 |
 | **P2** | PR-25\~30：公网 HTTPS、飞书/豆包、A2A v1.0 垫片、续写式重试、薄聚合层 | 自有品牌客户端分发 |
 | **P3** | PR-31\~32：结构化任务状态快照、三平台独立分发 | 见优先级文档 §3.5 Not Now 清单 |
+
+### 2.1 实现状态（2026-12-31 更新）
+
+> 基于 Go 代码 `freeroute-hub` 实际交付标注。✅=代码已实现并通过测试；🟡=代码已实现但需真实环境实测；❌=未实现。
+
+#### P0（PR-01~10）— 代码闭环，2 项待真实环境实测
+
+| PR | 名称 | 状态 | 证据 |
+| --- | --- | --- | --- |
+| PR-01 | 安装与双通道探活 | ✅ | `POST /api/instances` + `POST /api/instances/{id}/probe` + `POST /api/instances/{id}/disabled`（停用/启用状态机） |
+| PR-02 | 免费模型发现与端点接入 | ✅ | `POST /api/catalog/sync`（回退 `FR_CATALOG_URL`）+ `POST /api/endpoints`；tos:avoid/region 过滤 |
+| PR-03 | combo 自定义调用顺序 | ✅ | `POST /api/combos` + 快照/版本冲突/回滚；二次确认 |
+| PR-04 | 首字节前主动切换与上下文接力 | ✅ | Router 16 因子评分 + `FallbackAttempts` 边界（默认 5 跳）+ `context-relay` 摘要 |
+| **PR-05** | WorkBuddy 双指向自检 | 🟡 **待实测** | `POST /api/onboarding/workbuddy-check` 已实现；**需在真实 WorkBuddy 客户端验证 `x-session-id` 是否被识别为 sessionKey** |
+| PR-06 | 首次运行体检包 | ✅ | `doctor --output json` + 四项必测（①429切换 ②首字节后中断 ③压缩长对话 ④compat+余额对账） |
+| **PR-07** | 配置片段生成器 | 🟡 **待实测** | `POST /api/snippets/generate` 已实现；dsh 4 项 compat + reasoningEfforts 已生成；**需逐端实测 5 类客户端是否正确消费 compat 开关** |
+| PR-08 | 切换解释最小视图与归因 | ✅ | `GET /api/traces` + `GET /api/usage`；X-OmniRoute-Model/Provider 归因 + 池去重 |
+| PR-09 | 余额对账与硬隔离 | ✅ | `POST /api/reconcile`；扣费即隔离；恢复需重过对账 |
+| PR-10 | 实测基线采集 | ✅ | `baseline` CLI；所有未核实项标「待验证」 |
+
+#### P1（PR-11~24）— 核心项已落地
+
+| PR | 名称 | 状态 | 证据 |
+| --- | --- | --- | --- |
+| **PR-11** | 场景化 combo 模板库 | ✅ | `GET /api/combo-templates` + `POST /api/combo-templates/apply`；5 套模板（workbuddy/office-nonstream/dsh-coding/eval-locked/local-fallback） |
+| **PR-12** | 切换决策解释卡片 | ✅ | `GET /api/switch-cards`；聚合评分因子、handoffChars、truncatedMessages |
+| **PR-13** | 会话亲和 + 固定重跑 | ✅ | LKGP 粘性（成功后 PinSession）+ `GET /api/sessions/{key}` + `POST /api/sessions/fixed-rerun` |
+| **PR-14** | 触顶预测 | ✅ | `GET /api/forecast`；基于近 1 小时滚动速率估算触顶时刻 |
+| **PR-15** | 模型健康分 + 自动降权 | ✅ | `GET /api/model-health`；70% 成功率 + 30% 延迟评分；<50 分自动降为 degraded |
+| **PR-16** | 自动隔离 + Webhooks | ✅ | 401/403 激增自动隔离 + 429 激增告警；`GET/POST /api/webhooks` 注册/匹配/推送 |
+| **PR-17** | 工具/JSON 出口护栏 | ✅ | Router 出口校验 JSONValid/ToolCallsValid；失败同请求内切下一模型；BadCase 回归集 |
+| **PR-18** | 一平台一 Key 配对 | ✅ | `POST /api/platform-pair`；编排 combo + 虚拟 Key + Budget Rule + launch 标签 |
+| PR-19 | 只读分享 + 分级权限 + 回滚 | ✅ | `GET /api/audit/export` CSV 导出 + `POST/GET /api/share-links` 只读分享链接 |
+| PR-20 | dsh 原生接入 | ✅ | `freeroute-hub launch dsh` 生成 cordis.patch.yml + 4 项 compat + auxiliary-model |
+| PR-21 | 评测锁定模式 | 🟡 | 单模型 freeze 已实现（`POST /api/combos/{name}/freeze`）；独立虚拟 Key + 两次结果比对待 P2 |
+| PR-22 | Ollama 兜底保活 | ✅ | `GET /api/ollama/status` 进程/模型就绪检测；`freeroute-hub launch ollama` 生成拉起指令 |
+| PR-23 | 政策周报与升级预检 | ✅ | `GET /api/policy/report` 生成 ToS/隔离变更摘要 + 升级风险评级 |
+| PR-24 | repl 试用与远程 CLI | ✅ | `freeroute-hub repl --combo name` 试跑 combo 并打印结构化 JSON 结果 |
+
+#### P2（PR-25~30）— 已实现
+
+| PR | 名称 | 状态 | 证据 |
+| --- | --- | --- | --- |
+| PR-25 | 公网 HTTPS 入口 | ✅ | `FR_TLS_CERT_FILE` + `FR_TLS_KEY_FILE` + `FR_PUBLIC_URL` 环境变量；`serve` 自动启用 TLS |
+| PR-26 | 飞书 aily 接入 | ✅ | snippet 生成器输出完整 aily 配置（Endpoint/Key/能力勾选/平台标签/Budget Rule） |
+| PR-27 | 豆包工作伙伴接入 | ✅ | snippet 生成器输出 doubao 配置（自定义 URL 判定 + 平台标签 + 能力收敛） |
+| PR-28 | A2A v1.0 垫片 | ✅ | `GET /a2a/v1/agent-card` + `POST /a2a/v1/tasks`；协议版本 "1.0" |
+| PR-29 | 首字节后续写式重试 | ✅ | `GET /api/retry-strategy`；resume 策略，512 bytes 阈值 |
+| PR-30 | 薄聚合层（多实例） | ✅ | `GET /api/instances/aggregate`；跨实例 combo/endpoint/隔离计数 |
+
+#### P3（PR-31~32）— 已实现
+
+| PR | 名称 | 状态 | 证据 |
+| --- | --- | --- | --- |
+| PR-31 | 结构化任务状态快照 | ✅ | `POST /api/snapshots` + `GET /api/snapshots` + `POST /api/snapshots/{id}/restore`；捕获 pinnedModel/messageCount/truncatedMessages |
+| PR-32 | 三平台独立分发 | ✅ | `POST /api/platform-distributions` + `GET /api/platform-distributions`；每平台独立 combo/virtualKey/budgetRule/launchTag |
+
+### 2.2 Web UI 待落地增强清单（后端已就绪，前端未呈现）
+
+> 后端 API 全部已实现并通过测试；以下为对应 Web UI 增量。当前 Web UI 7 个页面（总览/顺序编排/切换解释/用量/接入/治理/体检）仅对接了 combos/snapshots/traces/usage，下表 API 尚未在 UI 呈现。
+
+#### 第一波：高价值（直接提升日常使用效率）
+
+| 归入页面 | 后端 API | 对应 PR | UI 增量 |
+| --- | --- | --- | --- |
+| 用量与额度 | `GET /api/forecast` | PR-14 | 触顶时刻时间轴 + 「预计 X 小时后耗尽」警示条 |
+| 用量与额度 | `GET /api/model-health` | PR-15 | 模型健康分柱状图 + 降权灰名单标注 |
+| 切换解释 | `GET /api/sessions/{key}` | PR-13 | 会话亲和状态条：当前锁定模型、LKGP 倒计时、「一键固定重跑」按钮 |
+| 切换解释 | `GET /api/switch-cards` | PR-12 | trace 列表升级为卡片式展开（评分因子/handoffChars/截断数） |
+| 顺序编排 | `GET/POST /api/combo-templates` | PR-11 | 模板库侧栏：5 套场景模板一键应用到当前 combo |
+
+#### 第二波：治理闭环可见（把治理页从只读变可操作）
+
+| 归入页面 | 后端 API | 对应 PR | UI 增量 |
+| --- | --- | --- | --- |
+| 治理与安全 | `GET/POST /api/webhooks` | PR-16 | Webhook 注册表单 + 推送日志（connectionauth_failed 事件流） |
+| 治理与安全 | `GET /api/ollama/status` | PR-22 | Ollama 保活状态徽章（运行中/未就绪） |
+| 治理与安全 | `GET /api/policy/report` | PR-23 | 政策周报卡片：ToS 变更/隔离列表 + 升级风险评级 |
+| 治理与安全 | `GET /api/audit/export` | PR-19 | 「导出 CSV」下载按钮 |
+| 治理与安全 | `GET/POST /api/share-links` | PR-19 | 只读分享链接生成器（过期时间/scope 选择） |
+| 客户端接入 | `POST /api/platform-pair` | PR-18 | 「一平台一 Key 配对」向导：选 combo → 自动生成虚拟 Key + Budget Rule |
+
+#### 第三波：管理视角（等多实例/快照有真实数据再做）
+
+| 归入页面 | 后端 API | 对应 PR | UI 增量 |
+| --- | --- | --- | --- |
+| 总览 | `GET /api/instances/aggregate` | PR-30 | 多实例聚合视图（当前单实例，意义有限） |
+| 总览 | `GET/POST /api/snapshots` | PR-31 | 任务快照列表 + 「恢复」按钮（区别于现有 combo 快照） |
+| 客户端接入 | `GET/POST /api/platform-distributions` | PR-32 | 三平台独立分发配置表 |
+
+#### 不适合 UI（CLI 原生交互）
+
+| CLI 命令 | 对应 PR | 原因 |
+| --- | --- | --- |
+| `freeroute-hub launch dsh/ollama` | PR-20 | 输出 shell 指令片段；适合「客户端接入」页只读展示，不适合做成交互控件 |
+| `freeroute-hub repl` | PR-24 | 交互式试跑，天然属于终端 |
 
 ---
 

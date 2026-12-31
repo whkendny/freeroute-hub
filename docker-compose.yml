@@ -1,0 +1,20 @@
+services:
+  freeroute-hub:
+    build: .
+    image: freeroute-hub:latest
+    container_name: freeroute-hub
+    ports:
+      - "20228:20129"  # 代理网关 /v1（与控制面共用监听端口 20129）
+      - "20229:20129"  # 控制面 + Web UI（宿主 20229 → 容器 20129）
+    environment:
+      FR_MODE: sandbox
+      FR_LISTEN_ADDR: 0.0.0.0:20129
+      FR_BASE_URL: http://localhost:20228
+      FR_AUTH_MODE: demo
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/freeroute-hub", "doctor", "--output", "json"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 5s

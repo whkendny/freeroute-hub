@@ -17,3 +17,7 @@
 # Logs & temp
 *.log
 *.tmp
+
+# Go build output
+bin/
+coverage.out

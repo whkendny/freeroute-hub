@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FreeRoute Hub · P0 控制台</title>
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body data-role="Admin" data-locked="false">
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><div class="logo">FH</div><div><b>FreeRoute Hub</b><small>免费模型统一网关 · P0</small></div></div>
+    <div class="nav-title">工作台</div>
+    <nav class="nav" id="nav">
+      <button class="active" data-page="overview"><span class="num">1</span>总览</button>
+      <button data-page="combos"><span class="num">2</span>顺序编排</button>
+      <button data-page="timeline"><span class="num">3</span>切换解释</button>
+      <button data-page="usage"><span class="num">4</span>用量与额度</button>
+      <button data-page="connect"><span class="num">5</span>客户端接入</button>
+      <button data-page="governance"><span class="num">6</span>治理与安全</button>
+      <button data-page="doctor"><span class="num">7</span>诊断体检</button>
+    </nav>
+    <div class="side-note">
+      <b>执行口径</b><br>后端 Go 单二进制 + 统一响应体；sandbox 模式零 Key 跑通 PR-01~10。真实接入请设置 FR_MODE=omniroute 与 FR_PROXY_KEY。
+    </div>
+  </aside>
+  <div class="main">
+    <div class="topbar">
+      <select id="instanceSel" aria-label="实例"></select>
+      <span class="badge b-green" id="proxyBadge">代理接口：—</span>
+      <span class="badge b-green" id="adminBadge">管理接口：—</span>
+      <span class="space"></span>
+      <label>角色<select id="roleSel"><option>Admin</option><option>Member</option><option>Viewer</option><option>Eval Owner</option></select></label>
+      <button class="btn sm" id="lockBtn">评测锁定：关</button>
+    </div>
+    <div class="content">
+      <section class="page active" id="p-overview">
+        <div class="page-head"><div><h1>总览</h1><p>今天还能不能稳定用 · 哪家快见底 · 双鉴权是否在线</p></div>
+          <div class="row"><button class="btn primary admin-only" onclick="runDoctor()">运行体检包</button><button class="btn" onclick="go('combos')">调整顺序</button></div>
+        </div>
+        <div class="grid cols-3" id="overviewMetrics"></div>
+        <div class="card"><h2>多实例聚合视图 <span class="hint">PR-30 跨实例统计</span></h2><div id="aggregateBox"><p class="note">加载中…</p></div></div>
+        <div class="card"><h2>任务快照 <span class="hint">PR-31 会话状态恢复</span></h2><div id="taskSnapshotBox"><p class="note">加载中…</p></div></div>
+        <div class="grid cols-2">
+          <div class="card"><h2>实例状态 <span class="hint">双鉴权独立显示</span></h2><div id="instanceTable"></div></div>
+          <div class="card"><h2>速赢入口 <span class="hint">PR-06/07/08/09/10</span></h2>
+            <div class="row wrap">
+              <button class="btn" onclick="go('doctor')">EX-27 体检包</button>
+              <button class="btn" onclick="go('connect')">EX-29 配置片段</button>
+              <button class="btn" onclick="go('timeline')">切换解释</button>
+              <button class="btn" onclick="go('usage')">归因与池去重</button>
+              <button class="btn" onclick="go('governance')">误计费隔离</button>
+            </div>
+            <p class="note" style="margin-top:12px">写操作仅在「双通道在线」实例可用；按 <code>X-OmniRoute-Model</code> 实际应答模型归因。</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" id="p-combos">
+        <div class="page-head"><div><h1>顺序编排</h1><p>自定义免费模型调用顺序 · 校验 · 快照回滚（PR-03）</p></div>
+          <div class="row"><select id="comboSel"></select><button class="btn primary admin-only lock-blocked" onclick="confirmSaveCombo()">保存并生效</button></div>
+        </div>
+        <div class="warn-box" id="lockBanner" style="display:none">评测锁定模式已开启：单模型、禁 failover、combo 已冻结。</div>
+        <div class="grid cols-2">
+          <div class="card"><h2>调用顺序 <span class="hint">上移/下移改变优先级</span></h2>
+            <div class="row"><label>策略<select id="strategySel">
+              <option value="context-relay">context-relay（保序+交接摘要）</option>
+              <option value="priority">priority</option><option value="fill-first">fill-first</option>
+              <option value="headroom">headroom</option><option value="expiry-first">expiry-first</option>
+            </select></label></div>
+            <div id="targetList" style="margin-top:12px"></div>
+            <div class="ok-box" id="validationBox"></div>
+            <div class="row wrap" style="margin-top:10px">
+              <button class="btn sm admin-only lock-blocked" onclick="applyTemplate()">导入 workbuddy 模板</button>
+              <button class="btn sm admin-only lock-blocked" onclick="rollbackLatest()">回滚上一快照</button>
+              <span class="note" id="snapText"></span>
+            </div>
+          </div>
+          <div class="card"><h2>配置快照 <span class="hint">变更前生成 · 一键回滚（R-09）</span></h2><div id="snapshotList"></div></div>
+        </div>
+        <div class="card"><h2>场景化模板库 <span class="hint">PR-11 一键应用</span></h2>
+          <div class="row wrap" id="templateList"></div>
+        </div>
+      </section>
+
+      <section class="page" id="p-timeline">
+        <div class="page-head"><div><h1>切换解释</h1><p>为什么换 · 首字节前后 · 上下文接续（PR-04/08）</p></div>
+          <div class="row"><button class="btn" onclick="loadTimeline()">刷新</button></div>
+        </div>
+        <div class="card" id="sessionStickyBar" style="display:none"><h2>会话亲和 <span class="hint">PR-13 LKGP</span></h2>
+          <div id="sessionStickyContent"></div>
+        </div>
+        <div class="card"><h2>切换事件 <span class="hint">PR-12 卡片式展开</span></h2>
+          <div class="row"><label>筛选<select id="triggerFilter" onchange="renderTimeline()">
+            <option value="all">全部</option><option value="proactive_headroom">余量预警</option>
+            <option value="429">429</option><option value="midstream">首字节后中断</option>
+          </select></label></div>
+          <div id="tlList" style="margin-top:12px"></div>
+        </div>
+      </section>
+
+      <section class="page" id="p-usage">
+        <div class="page-head"><div><h1>用量与额度</h1><p>按实际应答模型归因 · 免费池去重（NFR-03/R-06）</p></div>
+          <div class="row"><button class="btn" onclick="loadUsage()">刷新</button></div>
+        </div>
+        <div class="card"><h2>触顶预测 <span class="hint">PR-14 滚动速率估算</span></h2><div id="forecastBox"><p class="note">加载中…</p></div></div>
+        <div class="card"><h2>模型健康分 <span class="hint">PR-15 70%成功率+30%延迟</span></h2><div id="modelHealthBox"><p class="note">加载中…</p></div></div>
+        <div class="card"><h2>实际应答模型归因 <span class="hint" id="usageSource"></span></h2><div id="attributionTable"></div><p class="note" id="usageNote"></p></div>
+        <div class="card"><h2>今日池去重余量 <span class="hint">同池多模型只扣一次</span></h2><div id="poolTable"></div></div>
+      </section>
+
+      <section class="page" id="p-connect">
+        <div class="page-head"><div><h1>客户端接入</h1><p>生成配置片段 · 主/辅模型双指向自检（PR-05/07）</p></div></div>
+        <div class="card"><div class="row wrap" id="clientChips">
+          <button class="chip active" data-client="workbuddy">WorkBuddy</button>
+          <button class="chip" data-client="dsh">DeepSeek Harness</button>
+          <button class="chip" data-client="feishu">飞书 aily</button>
+          <button class="chip" data-client="doubao">豆包工作伙伴</button>
+          <button class="chip" data-client="agent">开源 Agent</button>
+        </div></div>
+        <div class="grid cols-2">
+          <div class="card"><h2>平台硬约束</h2><div id="clientConstraints"></div>
+            <div id="wbInputs" style="margin-top:14px">
+              <label class="field"><input type="checkbox" id="mainPointed" checked> 主模型指向网关</label>
+              <label class="field"><input type="checkbox" id="auxPointed" checked> 辅助任务模型指向网关</label>
+              <label class="field"><input type="checkbox" id="auxUsage" checked> 辅助请求出现在归因用量</label>
+            </div>
+            <button class="btn primary" style="margin-top:12px" onclick="generateSnippet()">生成配置片段</button>
+            <div id="selfCheck" style="margin-top:12px"></div>
+          </div>
+          <div class="card"><h2>配置片段 <span class="hint">Key 默认脱敏</span></h2><pre id="snippet"></pre></div>
+        </div>
+        <div class="card"><h2>一平台一 Key 配对向导 <span class="hint">PR-18 自动生成虚拟 Key + Budget Rule</span></h2>
+          <div class="row wrap">
+            <select id="pairPlatform"><option value="workbuddy">WorkBuddy</option><option value="feishu-aily">飞书 aily</option><option value="doubao">豆包</option></select>
+            <button class="btn primary admin-only" onclick="doPlatformPair()">生成配对</button>
+          </div>
+          <div id="pairResult" style="margin-top:10px"></div>
+        </div>
+        <div class="card"><h2>三平台独立分发 <span class="hint">PR-32 独立配置/Key/预算</span></h2>
+          <div class="row wrap">
+            <select id="distPlatform"><option value="workbuddy">WorkBuddy</option><option value="feishu-aily">飞书 aily</option><option value="doubao">豆包</option></select>
+            <button class="btn sm admin-only" onclick="configDistribution()">配置分发</button>
+          </div>
+          <div id="distList" style="margin-top:8px"></div>
+        </div>
+      </section>
+
+      <section class="page" id="p-governance">
+        <div class="page-head"><div><h1>治理与安全</h1><p>误计费自动隔离 · 审计 · 权限矩阵（PR-09/R-04/R-10）</p></div>
+          <div class="row">
+            <button class="btn" onclick="loadGovernance()">刷新</button>
+            <a class="btn" href="/api/audit/export" download>导出 CSV</a>
+          </div>
+        </div>
+        <div class="grid cols-3">
+          <div class="card"><h2>Webhooks <span class="hint">PR-16</span></h2>
+            <div class="row"><input id="whUrl" placeholder="https://.../webhook" style="flex:1"><button class="btn sm admin-only" onclick="addWebhook()">注册</button></div>
+            <div id="webhookList" style="margin-top:8px"></div>
+          </div>
+          <div class="card"><h2>Ollama 保活 <span class="hint">PR-22</span></h2><div id="ollamaBox"><p class="note">加载中…</p></div></div>
+          <div class="card"><h2>政策周报 <span class="hint">PR-23</span></h2><div id="policyBox"><p class="note">加载中…</p></div></div>
+        </div>
+        <div class="card"><h2>只读分享链接 <span class="hint">PR-19</span></h2>
+          <div class="row wrap">
+            <select id="shareScope"><option value="overview">总览</option><option value="traces">切换解释</option><option value="usage">用量</option></select>
+            <select id="shareTTL"><option value="24">24h</option><option value="72" selected>72h</option><option value="168">7天</option></select>
+            <button class="btn sm admin-only" onclick="createShareLink()">生成链接</button>
+          </div>
+          <div id="shareList" style="margin-top:8px"></div>
+        </div>
+        <div class="grid cols-2">
+          <div class="card"><h2>隔离队列 <span class="hint">恢复仅 Admin，需重过余额对账</span></h2><div id="isolatedList"></div></div>
+          <div class="card"><h2>告警与审计 <span class="hint">关键动作 100% 留痕</span></h2><div id="auditList"></div></div>
+        </div>
+      </section>
+
+      <section class="page" id="p-doctor">
+        <div class="page-head"><div><h1>诊断体检</h1><p>EX-27 五项检查 · P0 四项必测 · 实测基线（PR-06/10）</p></div>
+          <div class="row"><button class="btn primary admin-only" onclick="runDoctor()">一键体检</button></div>
+        </div>
+        <div class="card"><h2>体检结果 <span class="hint" id="docStatus">尚未体检</span></h2><div id="doctorResult"></div></div>
+        <div class="card"><h2>P0 四项必测触发器 <span class="hint">调用 /v1/chat/completions 真实执行</span></h2>
+          <div class="row wrap">
+            <button class="btn sm" onclick="triggerScenario('429_first:1','① 429 主动切换')">① 429 主动切换</button>
+            <button class="btn sm" onclick="triggerScenario('midstream','② 首字节后中断')">② 首字节后中断</button>
+            <button class="btn sm" onclick="triggerScenario('compression_drift','③ 压缩格式漂移')">③ 压缩格式漂移</button>
+            <button class="btn sm" onclick="triggerScenario('billing:1','④ 模拟扣费对账')">④ 模拟扣费对账</button>
+          </div>
+          <pre id="scenarioResult" style="margin-top:10px">点击按钮执行并查看响应头与状态。</pre>
+        </div>
+        <div class="card"><h2>实测基线表 <span class="hint">未核实 ToS 显式标注「待验证」</span></h2><div id="baselineTable"></div></div>
+      </section>
+    </div>
+  </div>
+</div>
+<div class="modal-mask" id="modalMask"><div class="modal">
+  <h3 id="modalTitle">确认操作</h3><p id="modalBody"></p>
+  <div class="row" style="justify-content:flex-end"><button class="btn" onclick="closeModal()">取消</button><button class="btn primary" onclick="doConfirm()">确认执行</button></div>
+</div></div>
+<div class="toast" id="toast"></div>
+<script src="/assets/app.js"></script>
+</body>
+</html>
