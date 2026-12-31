@@ -8,7 +8,22 @@
 
 **仓库名**：`freeroute-hub` ｜ **产品展示名**：FreeRoute Hub ｜ **基座**：[cheaper-inference/OmniRoute](https://github.com/cheaper-inference/OmniRoute)（MIT）
 
-> 当前状态：**P0（PR-01~10）Go 控制面已实现并通过单元/HTTP 集成测试**；真实 OmniRoute 与国内厂商免费额度实测仍待按下方 P0 清单执行，未实测的厂商 ToS 一律标注「待验证」。上方徽章为静态说明徽章，不代表 CI 状态。
+> 当前状态：**已端到端打通**。Go 控制面（PR-01~10）通过单元/HTTP 集成测试与 `-race` 验证；真实 OmniRoute（Docker `latest-web`）+ WorkBuddy v5.13.2 经 `/v1/responses` 流式对话实测成功，见下方「实测验证」。上方徽章为静态说明徽章，不代表 CI 状态。
+
+## 实测验证（WorkBuddy 端到端已打通）
+
+WorkBuddy 通过 OpenAI 兼容协议直连本网关，成功完成多轮对话与工具调用任务。
+
+| 接入配置 | 运行状态 | 用量 |
+| --- | --- | --- |
+| ![WorkBuddy 模型配置](assets/screenshots/02-workbuddy-model-config.png) | ![Docker 容器运行](assets/screenshots/03-docker-containers-running.png) | ![OmniRoute 用量](assets/screenshots/04-omniroute-usage-dashboard.png) |
+| Base URL `http://127.0.0.1:20329/v1`，模型 `workbuddy` | freeroute-hub / omniroute / redis 三容器健康 | 30 天累计 9.2M tokens，¥0.87 |
+
+对话实测（WorkBuddy 处理 HR 知识库构建任务，推理 + 工具调用正常）：
+
+![WorkBuddy 对话成功](assets/screenshots/01-workbuddy-chat-success.png)
+
+> **实测踩坑记录**：WorkBuddy 会携带庞大的 MCP 工具定义列表，Cloudflare Playground（`cfp/*` 模型族）对 prompt 有 **6000 字符硬限制**，直接 502。解法是 combo 改用 `auto/*` 系列（经 OpenRouter 路由，无此限制），降级链 `auto/best-free → auto/best-coding → auto/best-fast`。
 
 ---
 
@@ -52,7 +67,7 @@ flowchart LR
 
 | 客户端 | 支持度 | 关键约束 |
 | --- | --- | --- |
-| WorkBuddy | ✅ 已验证路径 | 主模型与底部「辅助任务模型」都要指向网关，否则摘要/记忆筛选仍消耗官方积分 |
+| WorkBuddy | ✅ **实测通过** v5.13.2 | 经 `/v1/responses` 流式对话打通；主模型与底部「辅助任务模型」都要指向网关；工具负载需走 `auto/*` 而非 `cfp/*` |
 | 开源 Agent | ✅ | 四协议直连，MCP Server 129 工具，39 个 CLI/agent 集成 |
 | DeepSeek Harness (`dsh`) | ✅ core 级 | `omniroute launch deepseek` 一键拉起；需 Node ≥ 24.9.0、上下文 ≥ 98,304；compat 开关必测 |
 | 飞书 aily 企业工作伙伴 | ⚠️ 条件支持 | 接入验证使用非流式请求；需推理 + 函数调用同时生效；要建能力收敛 combo |
@@ -82,11 +97,41 @@ flowchart LR
 make build          # 生成 bin/freeroute-hub
 make test           # go test ./... -count=1（含 -race 验证）
 make vet
-make run            # 启动控制面 + /v1 四协议兼容网关 + 内嵌 Web UI (http://127.0.0.1:20129)
+make run            # 启动控制面 + /v1 四协议兼容网关 + 内嵌 Web UI
 ./bin/freeroute-hub doctor --output json   # EX-27 五项体检，含 P0 四项必测
 ./bin/freeroute-hub baseline               # PR-10 实测基线表
 ./bin/freeroute-hub snippet --client dsh --combo workbuddy
 ```
+
+**接入真实 OmniRoute（已验证路径）**：
+
+```bash
+# 1. 以 omniroute 模式启动，指向本地 Docker OmniRoute 实例
+FR_MODE=omniroute \
+FR_BASE_URL=http://127.0.0.1:20128 \
+FR_PROXY_KEY=<omniroute 代理 Key> \
+FR_ADMIN_TOKEN=<omniroute manage scope Key> \
+FR_ALLOW_UNVERIFIED_BALANCE=true \
+FR_LISTEN_ADDR=127.0.0.1:20329 \
+FR_AUTH_MODE=demo \
+./bin/freeroute-hub serve
+
+# 2. 初始化实例与目录（首次启动后执行）
+curl -X POST -H "Authorization: Bearer $FR_PROXY_KEY" \
+  http://127.0.0.1:20329/api/instances -d '{"id":"local-omni","baseUrl":"http://127.0.0.1:20128"}'
+curl -X POST http://127.0.0.1:20329/api/instances/local-omni/probe
+curl -X POST http://127.0.0.1:20329/api/catalog/sync
+
+# 3. 建立 workbuddy combo（工具负载走 auto/*，规避 cfp/* 6000 字符限制）
+curl -X POST -H "X-OmniRoute-Admin-Token: $FR_ADMIN_TOKEN" \
+  -H "X-FreeRoute-Role: admin" -H "Content-Type: application/json" \
+  http://127.0.0.1:20329/api/combos -d '{
+    "name":"workbuddy","strategy":"priority","confirm":true,"instanceId":"local-omni",
+    "targets":["auto/best-free","auto/best-coding","auto/best-fast"]
+  }'
+```
+
+WorkBuddy 侧：设置 → 模型 → 自定义（OpenAI 兼容），Base URL 填 `http://127.0.0.1:20329/v1`，模型名称填 `workbuddy`。
 
 **代码结构与扩展点**
 
@@ -117,7 +162,9 @@ make run            # 启动控制面 + /v1 四协议兼容网关 + 内嵌 Web U
 | PR-09 | `POST /api/reconcile`、`POST /api/isolations/{id}/restore` | 扣费即自动隔离+告警，恢复仅 Admin 且需重过对账 |
 | PR-10 | `GET /api/baseline`、`freeroute-hub baseline` | 样本不足与未核 ToS 显式标注「待验证」 |
 
-**已验证与未验证边界（诚实口径）**：`go test ./...`、`go test -race ./...`、`go vet ./...` 与 `curl` 本地闭环均通过；真实 OmniRoute 版本、国内厂商可用性与 ToS、WorkBuddy `x-session-id` 透传、dsh `x-deepseek-harness-session-id` 映射仍为待 P0 实测项，不因本地模拟通过而宣称真实环境通过。
+**已验证与未验证边界（诚实口径）**：
+- ✅ **已实测**：`go test ./...`、`go test -race ./...`、`go vet ./...`；真实 OmniRoute（Docker `latest-web`）+ WorkBuddy v5.13.2 经 `/v1/responses` 流式对话打通（见上方截图）；网关 `/v1/chat/completions` 与 `/v1/responses` 双协议均验证通过；cfp/* 6000 字符 prompt 限制已定位并通过 combo 路由 auto/* 规避。
+- ⚠️ **仍待实测**：国内厂商免费额度逐家可用性与 ToS、WorkBuddy `x-session-id` 透传、dsh `x-deepseek-harness-session-id` 映射、飞书/豆包接入、A2A v1.0 垫片。不因本地模拟通过而宣称真实环境通过。
 
 ## 文档导航与命名对齐
 
