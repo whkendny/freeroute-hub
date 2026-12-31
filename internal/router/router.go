@@ -39,6 +39,8 @@ type RouteRequest struct {
 	SessionHeader  string
 	Scenario       string
 	Headers        map[string]string
+	// StreamSink forwards upstream deltas to the client as they arrive.
+	StreamSink func(delta string)
 }
 
 type RouteResult struct {
@@ -184,6 +186,7 @@ func (r *Router) Execute(ctx context.Context, req RouteRequest) (RouteResult, er
 			AttemptIndex:   i + 1,
 			Scenario:       req.Scenario,
 			Headers:        req.Headers,
+			StreamSink:     req.StreamSink,
 		}
 		if i > 0 && combo.Strategy == "context-relay" {
 			summary, chars, trunc := provider.BuildHandoff(req.Messages)

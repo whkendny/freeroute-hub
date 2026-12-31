@@ -222,6 +222,60 @@ func TestPR04GatewayProtocolsAndAttribution(t *testing.T) {
 	}
 }
 
+func TestEmptyContentProbeIsNormalized(t *testing.T) {
+	e := newTestEnv(t, "sandbox")
+	req, _ := http.NewRequest("POST", e.server.URL+"/v1/chat/completions", strings.NewReader(`{"model":"workbuddy","messages":[{"role":"user","content":""}]}`))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := e.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = mustReadBody(t, resp)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected empty-content connectivity probe accepted, got %d", resp.StatusCode)
+	}
+	// WorkBuddy probe variant that omits role entirely.
+	reqNoRole, _ := http.NewRequest("POST", e.server.URL+"/v1/chat/completions", strings.NewReader(`{"model":"workbuddy","messages":[{"content":"hi"}]}`))
+	reqNoRole.Header.Set("Content-Type", "application/json")
+	respNoRole, err := e.client.Do(reqNoRole)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = mustReadBody(t, respNoRole)
+	if respNoRole.StatusCode != http.StatusOK {
+		t.Fatalf("expected missing-role probe accepted, got %d", respNoRole.StatusCode)
+	}
+	// Responses/Messages shims must accept structured content parts and empty content.
+	for _, tc := range []struct {
+		path string
+		body string
+	}{
+		{"/v1/responses", `{"model":"workbuddy","input":[{"role":"user","content":[{"type":"input_text","text":"hi"}]}]}`},
+		{"/v1/responses", `{"model":"workbuddy","input":[{"role":"user","content":""}]}`},
+		{"/v1/messages", `{"model":"workbuddy","max_tokens":50,"messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}]}`},
+		{"/v1/messages", `{"model":"workbuddy","max_tokens":50,"messages":[{"content":""}]}`},
+	} {
+		reqV, _ := http.NewRequest("POST", e.server.URL+tc.path, strings.NewReader(tc.body))
+		reqV.Header.Set("Content-Type", "application/json")
+		respV, err := e.client.Do(reqV)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = mustReadBody(t, respV)
+		if respV.StatusCode != http.StatusOK {
+			t.Fatalf("%s should accept %s, got %d", tc.path, tc.body, respV.StatusCode)
+		}
+	}
+	resp2, body2 := e.do(t, "GET", "/api/traces", "Viewer", nil)
+	traces := okData(t, resp2, body2)
+	for _, item := range traces["traces"].([]any) {
+		m := item.(map[string]any)
+		if m["sessionKey"] == "hash:e3b0c44298fc1c14" {
+			t.Fatalf("messages should be normalized before session hashing, got %v", m)
+		}
+	}
+}
+
 func TestPR0506070910API(t *testing.T) {
 	e := newTestEnv(t, "sandbox")
 

@@ -1,9 +1,13 @@
 package httpapi
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
+	"log"
 	"net/http"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -590,21 +594,114 @@ func (s *Server) handleV1Models(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": data})
 }
 
+// normalizeMessages adapts quirky client payloads for upstream compatibility:
+//   - missing/unknown roles (WorkBuddy's "测试连接" omits role, which upstreams
+//     reject with "[400] Input required") are normalized to "user";
+//   - pure empty-content connectivity probes get a minimal "ping" content.
+//
+// Without this, every candidate returns 400/5xx and the gateway answers 502
+// UPSTREAM_EXHAUSTED.
+func normalizeMessages(msgs []provider.Message) {
+	if len(msgs) == 0 {
+		return
+	}
+	allEmpty := true
+	for i := range msgs {
+		role := strings.ToLower(strings.TrimSpace(msgs[i].Role))
+		switch role {
+		case "system", "assistant", "tool", "developer":
+		case "human":
+			role = "user"
+		default:
+			role = "user"
+		}
+		msgs[i].Role = role
+		if strings.TrimSpace(msgs[i].Content) != "" {
+			allEmpty = false
+		}
+	}
+	if allEmpty {
+		for i := range msgs {
+			msgs[i].Content = "ping"
+		}
+	}
+}
+
+func captureDebugBody(r *http.Request) {
+	if os.Getenv("FR_DEBUG_REQUEST_BODY") == "" {
+		return
+	}
+	raw, _ := io.ReadAll(io.LimitReader(r.Body, 256<<10))
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	log.Printf("[v1] %s %s raw body: %s", r.Method, r.URL.Path, raw)
+}
+
 func (s *Server) handleV1Chat(w http.ResponseWriter, r *http.Request) {
+	captureDebugBody(r)
 	body, ok := parseChatBody(w, r)
 	if !ok {
 		return
+	}
+	normalizeMessages(body.Messages)
+
+	// True streaming pass-through: flush each upstream delta as it arrives
+	// instead of buffering the whole answer before the first SSE byte.
+	var sink func(string)
+	streamStarted := false
+	var flusher http.Flusher
+	if body.Stream {
+		flusher, _ = w.(http.Flusher)
+		sink = func(delta string) {
+			if !streamStarted {
+				w.Header().Set("Content-Type", "text/event-stream")
+				w.Header().Set("Cache-Control", "no-cache")
+				w.WriteHeader(http.StatusOK)
+				streamStarted = true
+			}
+			chunk := map[string]any{
+				"object": "chat.completion.chunk",
+				"choices": []any{map[string]any{
+					"index": 0, "delta": map[string]string{"content": delta},
+				}},
+			}
+			b, _ := json.Marshal(chunk)
+			_, _ = fmt.Fprintf(w, "data: %s\n\n", b)
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
 	}
 	req := router.RouteRequest{
 		ClientPlatform: r.Header.Get("X-FreeRoute-Client"),
 		RequestedModel: body.Model, Messages: body.Messages, Stream: body.Stream,
 		SessionHeader: firstNonEmpty(r.Header.Get("x-session-id"), r.Header.Get("x-deepseek-harness-session-id")),
 		Scenario:      r.Header.Get("X-Sandbox-Scenario"),
+		StreamSink:    sink,
 	}
 	if req.ClientPlatform == "" {
 		req.ClientPlatform = "workbuddy"
 	}
 	res, err := s.Service.Router.Execute(r.Context(), req)
+	if streamStarted {
+		// SSE headers already committed; report failure/success in-band.
+		if err != nil {
+			eb, _ := json.Marshal(map[string]any{"error": map[string]any{"message": err.Error()}})
+			_, _ = fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", eb)
+		} else {
+			finish := map[string]any{
+				"id": res.Trace.RequestID, "object": "chat.completion.chunk", "model": res.Trace.FinalModel,
+				"choices": []any{map[string]any{
+					"index": 0, "delta": map[string]string{}, "finish_reason": "stop",
+				}},
+			}
+			b, _ := json.Marshal(finish)
+			_, _ = fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", b)
+		}
+		if flusher != nil {
+			flusher.Flush()
+		}
+		return
+	}
 	setTraceHeaders(w, res)
 	if err != nil {
 		code := apix.UpstreamExhausted
@@ -650,9 +747,12 @@ func (s *Server) handleV1Chat(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleV1Responses(w http.ResponseWriter, r *http.Request) {
+	captureDebugBody(r)
 	var body struct {
-		Model string `json:"model"`
-		Input any    `json:"input"`
+		Model        string `json:"model"`
+		Input        any    `json:"input"`
+		Instructions string `json:"instructions"`
+		Stream       bool   `json:"stream"`
 	}
 	if err := apix.DecodeJSON(r, &body); err != nil {
 		writeOpenAIError(w, http.StatusBadRequest, apix.ConfigInvalid, "请求 JSON 格式无效")
@@ -663,14 +763,73 @@ func (s *Server) handleV1Responses(w http.ResponseWriter, r *http.Request) {
 		writeOpenAIError(w, http.StatusBadRequest, apix.ConfigInvalid, "input 必须是字符串或消息数组")
 		return
 	}
+	// Prepend OpenAI Responses API instructions as a system message.
+	if body.Instructions != "" {
+		msgs = append([]provider.Message{{Role: "system", Content: body.Instructions}}, msgs...)
+	}
+	normalizeMessages(msgs)
+
+	var sink func(string)
+	streamStarted := false
+	var flusher http.Flusher
+	emitSSE := func(payload map[string]any) {
+		if !streamStarted {
+			w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Set("Connection", "keep-alive")
+			w.WriteHeader(http.StatusOK)
+			streamStarted = true
+		}
+		b, _ := json.Marshal(payload)
+		_, _ = fmt.Fprintf(w, "data: %s\n\n", b)
+		if flusher != nil {
+			flusher.Flush()
+		}
+	}
+	rid := "resp_" // filled after execute
+	if body.Stream {
+		flusher, _ = w.(http.Flusher)
+		sink = func(delta string) {
+			emitSSE(map[string]any{"type": "response.output_text.delta", "delta": delta})
+		}
+		// Emit the opening event before any deltas arrive.
+		emitSSE(map[string]any{"type": "response.created", "response": map[string]any{
+			"object": "response", "model": body.Model, "status": "in_progress",
+		}})
+	}
+
 	res, err := s.Service.Router.Execute(r.Context(), router.RouteRequest{
 		ClientPlatform: "agent", RequestedModel: body.Model, Messages: msgs,
+		Stream:        body.Stream,
+		StreamSink:    sink,
 		SessionHeader: firstNonEmpty(r.Header.Get("x-session-id"), r.Header.Get("x-deepseek-harness-session-id")),
 		Scenario:      r.Header.Get("X-Sandbox-Scenario"),
 	})
 	setTraceHeaders(w, res)
+	rid = "resp_" + res.Trace.RequestID
 	if err != nil {
+		if streamStarted {
+			emitSSE(map[string]any{"type": "error", "error": map[string]any{"message": err.Error()}})
+			return
+		}
 		writeOpenAIError(w, http.StatusBadGateway, apix.UpstreamExhausted, err.Error())
+		return
+	}
+	if streamStarted {
+		// Emit the full Responses-API event sequence so clients can parse it.
+		msgItem := map[string]any{
+			"type": "message", "id": rid, "role": "assistant",
+			"content": []any{map[string]any{"type": "output_text", "text": res.Response.Content}},
+		}
+		emitSSE(map[string]any{"type": "response.output_item.added", "output_index": 0, "item": msgItem})
+		emitSSE(map[string]any{"type": "response.content_part.added", "output_index": 0, "content_index": 0, "part": map[string]any{"type": "output_text", "text": ""}})
+		emitSSE(map[string]any{"type": "response.output_text.done", "output_index": 0, "content_index": 0, "text": res.Response.Content})
+		emitSSE(map[string]any{"type": "response.content_part.done", "output_index": 0, "content_index": 0, "part": map[string]any{"type": "output_text", "text": res.Response.Content}})
+		emitSSE(map[string]any{"type": "response.output_item.done", "output_index": 0, "item": msgItem})
+		emitSSE(map[string]any{"type": "response.completed", "response": map[string]any{
+			"id": rid, "object": "response", "model": res.Trace.FinalModel,
+			"status": "completed", "output": []any{msgItem},
+		}})
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -684,10 +843,11 @@ func (s *Server) handleV1Responses(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleV1Messages(w http.ResponseWriter, r *http.Request) {
+	captureDebugBody(r)
 	var body struct {
-		Model     string             `json:"model"`
-		MaxTokens int                `json:"max_tokens"`
-		Messages  []provider.Message `json:"messages"`
+		Model     string           `json:"model"`
+		MaxTokens int              `json:"max_tokens"`
+		Messages  []map[string]any `json:"messages"`
 	}
 	if err := apix.DecodeJSON(r, &body); err != nil {
 		writeOpenAIError(w, http.StatusBadRequest, apix.ConfigInvalid, "请求 JSON 格式无效")
@@ -697,8 +857,14 @@ func (s *Server) handleV1Messages(w http.ResponseWriter, r *http.Request) {
 		writeOpenAIError(w, http.StatusBadRequest, apix.ConfigInvalid, "model 与 messages 必填")
 		return
 	}
+	msgs := make([]provider.Message, 0, len(body.Messages))
+	for _, m := range body.Messages {
+		role, _ := m["role"].(string)
+		msgs = append(msgs, provider.Message{Role: role, Content: extractText(m["content"])})
+	}
+	normalizeMessages(msgs)
 	res, err := s.Service.Router.Execute(r.Context(), router.RouteRequest{
-		ClientPlatform: "agent", RequestedModel: body.Model, Messages: body.Messages,
+		ClientPlatform: "agent", RequestedModel: body.Model, Messages: msgs,
 		SessionHeader: firstNonEmpty(r.Header.Get("x-session-id"), r.Header.Get("x-deepseek-harness-session-id")),
 		Scenario:      r.Header.Get("X-Sandbox-Scenario"),
 	})
@@ -722,21 +888,46 @@ func normalizeInput(input any) ([]provider.Message, bool) {
 	case []any:
 		out := make([]provider.Message, 0, len(v))
 		for _, item := range v {
+			if s, ok := item.(string); ok {
+				out = append(out, provider.Message{Role: "user", Content: s})
+				continue
+			}
 			m, ok := item.(map[string]any)
 			if !ok {
 				return nil, false
 			}
 			role, _ := m["role"].(string)
-			content, _ := m["content"].(string)
 			if role == "" {
 				role = "user"
 			}
-			out = append(out, provider.Message{Role: role, Content: content})
+			out = append(out, provider.Message{Role: role, Content: extractText(m["content"])})
 		}
 		return out, len(out) > 0
 	default:
 		return nil, false
 	}
+}
+
+// extractText flattens Responses/Anthropic-style content parts into plain text:
+// string, {"text": "..."} or [{"type":"input_text","text":"..."}, ...].
+func extractText(v any) string {
+	switch t := v.(type) {
+	case string:
+		return t
+	case map[string]any:
+		if s, ok := t["text"].(string); ok {
+			return s
+		}
+	case []any:
+		parts := make([]string, 0, len(t))
+		for _, item := range t {
+			if s := extractText(item); s != "" {
+				parts = append(parts, s)
+			}
+		}
+		return strings.Join(parts, "\n")
+	}
+	return ""
 }
 
 func setTraceHeaders(w http.ResponseWriter, res router.RouteResult) {

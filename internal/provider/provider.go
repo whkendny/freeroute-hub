@@ -49,6 +49,9 @@ type CompletionRequest struct {
 	HandoffChars      int
 	TruncatedMessages int
 	Headers           map[string]string
+	// StreamSink, when set, receives each SSE content delta as it arrives so the
+	// gateway can forward tokens immediately (true streaming pass-through).
+	StreamSink func(delta string)
 }
 
 type CompletionResponse struct {

@@ -30,6 +30,9 @@ type Config struct {
 	BaselineMin      int
 	AuthMode         string
 	LogLevel         string
+	// AllowUnverifiedBalance lets free endpoints without a prepaid balance pass
+	// PR-09 reconciliation with balance 0 once management auth is verified.
+	AllowUnverifiedBalance bool
 	// PR-25: public HTTPS entry
 	TLSCertFile string
 	TLSKeyFile  string
@@ -54,6 +57,9 @@ func Load() (Config, error) {
 		PublicURL:        os.Getenv("FR_PUBLIC_URL"),
 	}
 	var err error
+	if c.AllowUnverifiedBalance, err = envBool("FR_ALLOW_UNVERIFIED_BALANCE"); err != nil {
+		return c, err
+	}
 	if c.ProbeTimeout, err = envDuration("FR_PROBE_TIMEOUT", 8*time.Second); err != nil {
 		return c, err
 	}
@@ -174,4 +180,16 @@ func envFloat(key string, fallback float64) (float64, error) {
 		return 0, fmt.Errorf("CONFIG_INVALID: %s must be a number: %q", key, v)
 	}
 	return f, nil
+}
+
+func envBool(key string) (bool, error) {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv(key)))
+	switch v {
+	case "", "false", "0", "no", "off":
+		return false, nil
+	case "true", "1", "yes", "on":
+		return true, nil
+	default:
+		return false, fmt.Errorf("CONFIG_INVALID: %s must be a boolean: %q", key, v)
+	}
 }

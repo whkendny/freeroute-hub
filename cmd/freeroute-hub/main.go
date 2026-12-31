@@ -116,7 +116,9 @@ func buildApp(cfg config.Config) appBundle {
 		store.SeedSandbox(s, cfg.BaseURL, "sandbox:FR_PROXY_KEY")
 		adapter = provider.NewSandboxAdapter()
 	} else {
-		adapter = provider.NewOmniRouteAdapter(cfg.BaseURL, cfg.ProxyKey, cfg.AdminToken, cfg.AdminTokenHeader, "/api/health", cfg.ProbeTimeout)
+		omni := provider.NewOmniRouteAdapter(cfg.BaseURL, cfg.ProxyKey, cfg.AdminToken, cfg.AdminTokenHeader, "", cfg.ProbeTimeout)
+		omni.AllowUnverifiedBalance = cfg.AllowUnverifiedBalance
+		adapter = omni
 	}
 	return appBundle{
 		Service: service.New(cfg, s, adapter),

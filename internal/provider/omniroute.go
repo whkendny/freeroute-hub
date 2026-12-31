@@ -9,10 +9,15 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"freeroute-hub/internal/domain"
 )
+
+// omniRouteQuotaCacheTTL bounds how often native quota endpoints are re-read
+// while ingesting/reconciling a large catalog.
+const omniRouteQuotaCacheTTL = 30 * time.Second
 
 // OmniRouteAdapter talks to a real OmniRoute instance over its HTTP API.
 // Attribution always reads X-OmniRoute-Model / X-OmniRoute-Provider (NFR-03).
@@ -23,22 +28,53 @@ type OmniRouteAdapter struct {
 	AdminToken       string
 	AdminTokenHeader string
 	AdminProbePath   string
+	// AllowUnverifiedBalance lets endpoints without a prepaid balance (free
+	// tier) pass reconciliation with balance 0 once management auth is verified.
+	AllowUnverifiedBalance bool
+
+	// inferClient is used for model calls: probe timeouts (default 8s) are far
+	// too short for browser-backed or slow upstream models.
+	inferClient *http.Client
+
+	quotaMu             sync.Mutex
+	quotaFetchedAt      time.Time
+	quotaByModel        map[string]float64
+	quotaByProvider     map[string]float64
+	legacyUnsupportedAt time.Time
 }
 
 func NewOmniRouteAdapter(baseURL, proxyKey, adminToken, adminHeader, adminProbePath string, timeout time.Duration) *OmniRouteAdapter {
 	if adminProbePath == "" {
-		adminProbePath = "/api/health"
+		// /api/monitoring/health returns the authenticated payload (including
+		// version) when the management credential carries manage/admin scope.
+		adminProbePath = "/api/monitoring/health"
 	}
 	if adminHeader == "" {
 		adminHeader = "X-OmniRoute-Admin-Token"
 	}
 	return &OmniRouteAdapter{
 		Client:           &http.Client{Timeout: timeout},
+		inferClient:      &http.Client{Timeout: 5 * time.Minute},
 		BaseURL:          strings.TrimRight(baseURL, "/"),
 		ProxyKey:         proxyKey,
 		AdminToken:       adminToken,
 		AdminTokenHeader: adminHeader,
 		AdminProbePath:   adminProbePath,
+	}
+}
+
+// setAdminAuth attaches the management credential. OmniRoute accepts a Bearer
+// API key with manage/admin scope, so the token is always sent as
+// Authorization: Bearer in addition to the configured legacy header.
+func (a *OmniRouteAdapter) setAdminAuth(req *http.Request) {
+	if strings.TrimSpace(a.AdminToken) == "" {
+		return
+	}
+	if a.AdminTokenHeader != "" && !strings.EqualFold(a.AdminTokenHeader, "Authorization") {
+		req.Header.Set(a.AdminTokenHeader, a.AdminToken)
+	}
+	if req.Header.Get("Authorization") == "" {
+		req.Header.Set("Authorization", "Bearer "+a.AdminToken)
 	}
 }
 
@@ -87,7 +123,7 @@ func (a *OmniRouteAdapter) Probe(ctx context.Context, inst domain.Instance) (Pro
 	if err != nil {
 		return res, err
 	}
-	adminReq.Header.Set(a.AdminTokenHeader, a.AdminToken)
+	a.setAdminAuth(adminReq)
 	adminResp, err := a.Client.Do(adminReq)
 	if err != nil {
 		res.AdminStatus = domain.StatusUnreachable
@@ -95,17 +131,26 @@ func (a *OmniRouteAdapter) Probe(ctx context.Context, inst domain.Instance) (Pro
 		res.LatencyMs = time.Since(start).Milliseconds()
 		return res, nil
 	}
-	body, _ := io.ReadAll(io.LimitReader(adminResp.Body, 64<<10))
+	body, _ := io.ReadAll(io.LimitReader(adminResp.Body, 1<<20))
 	_ = adminResp.Body.Close()
 	switch {
 	case adminResp.StatusCode == http.StatusOK:
-		res.AdminStatus = domain.StatusOnline
 		var h struct {
 			Version string `json:"version"`
 		}
 		if json.Unmarshal(body, &h) == nil {
 			res.Version = h.Version
 		}
+		// OmniRoute's /api/monitoring/health answers anonymous/insufficient-scope
+		// callers with a 200 minimal payload that omits version/system; a real
+		// management credential returns the full payload including version.
+		if res.Version == "" && strings.Contains(a.AdminProbePath, "/api/monitoring/health") {
+			res.AdminStatus = domain.StatusUnauthorized
+			res.AdminDetail = "管理凭据无效或缺少 manage/admin scope（FR_ADMIN_TOKEN 需为 OmniRoute 管理级 API Key）"
+			res.LatencyMs = time.Since(start).Milliseconds()
+			return res, nil
+		}
+		res.AdminStatus = domain.StatusOnline
 	case adminResp.StatusCode == http.StatusUnauthorized || adminResp.StatusCode == http.StatusForbidden:
 		res.AdminStatus = domain.StatusUnauthorized
 		res.AdminDetail = "管理凭据无效或已过期"
@@ -176,7 +221,9 @@ func (a *OmniRouteAdapter) DiscoverModels(ctx context.Context, baseURL, key stri
 			prov = "custom"
 		}
 		modelID := m.ID
-		if idx := strings.LastIndex(m.ID, "/"); idx > 0 {
+		// Only the first "/" separates provider from model; OmniRoute model ids
+		// may themselves contain slashes (e.g. "cfp/zai-org/glm-5.2").
+		if idx := strings.Index(m.ID, "/"); idx > 0 {
 			prov = m.ID[:idx]
 			modelID = m.ID[idx+1:]
 		}
@@ -206,48 +253,212 @@ func (a *OmniRouteAdapter) DiscoverModels(ctx context.Context, baseURL, key stri
 	return out, nil
 }
 
-// Balance reads the authoritative upstream balance. Errors keep a candidate in "probing" (PR-09).
+// Balance reads the authoritative upstream balance/quota. Errors keep a
+// candidate in "probing" (PR-09).
+//
+// Resolution order:
+//  1. legacy GET /api/balance?provider= (dollar balance contract); 404/401/403
+//     means the gateway does not implement it and falls through;
+//  2. OmniRoute native management endpoints /api/usage/quota and
+//     /api/free-tier/summary (FR_ADMIN_TOKEN must be an admin/manage-scoped key);
+//  3. with AllowUnverifiedBalance enabled, a free endpoint with no prepaid
+//     balance resolves to 0 once management auth has been verified.
 func (a *OmniRouteAdapter) Balance(ctx context.Context, ep domain.ModelEndpoint) (float64, error) {
 	if strings.TrimSpace(a.AdminToken) == "" {
 		return 0, fmt.Errorf("admin token required for balance reconciliation")
 	}
+	if v, ok, err := a.tryLegacyBalance(ctx, ep); err != nil {
+		return 0, err
+	} else if ok {
+		return v, nil
+	}
+	if v, ok, err := a.nativeQuotaBalance(ctx, ep); err != nil {
+		return 0, err
+	} else if ok {
+		return v, nil
+	}
+	if a.AllowUnverifiedBalance {
+		return 0, nil
+	}
+	return 0, fmt.Errorf("balance unavailable: no /api/balance and no quota entry for provider %q (set FR_ALLOW_UNVERIFIED_BALANCE=true for free endpoints)", ep.Provider)
+}
+
+func (a *OmniRouteAdapter) tryLegacyBalance(ctx context.Context, ep domain.ModelEndpoint) (float64, bool, error) {
+	a.quotaMu.Lock()
+	recentlyUnsupported := !a.legacyUnsupportedAt.IsZero() && time.Since(a.legacyUnsupportedAt) < omniRouteQuotaCacheTTL
+	a.quotaMu.Unlock()
+	if recentlyUnsupported {
+		return 0, false, nil
+	}
 	u := fmt.Sprintf("%s/api/balance?provider=%s", a.BaseURL, urlQueryEscape(ep.Provider))
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
-	req.Header.Set(a.AdminTokenHeader, a.AdminToken)
+	a.setAdminAuth(req)
 	resp, err := a.Client.Do(req)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("balance endpoint returned HTTP %d", resp.StatusCode)
-	}
-	var body struct {
-		Available *float64 `json:"available"`
-		Balance   *float64 `json:"balance"`
-		Data      *struct {
+	switch resp.StatusCode {
+	case http.StatusOK:
+		var body struct {
 			Available *float64 `json:"available"`
 			Balance   *float64 `json:"balance"`
-		} `json:"data"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&body); err != nil {
-		return 0, err
-	}
-	switch {
-	case body.Available != nil:
-		return *body.Available, nil
-	case body.Balance != nil:
-		return *body.Balance, nil
-	case body.Data != nil && body.Data.Available != nil:
-		return *body.Data.Available, nil
-	case body.Data != nil && body.Data.Balance != nil:
-		return *body.Data.Balance, nil
+			Data      *struct {
+				Available *float64 `json:"available"`
+				Balance   *float64 `json:"balance"`
+			} `json:"data"`
+		}
+		if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&body); err != nil {
+			return 0, false, err
+		}
+		switch {
+		case body.Available != nil:
+			return *body.Available, true, nil
+		case body.Balance != nil:
+			return *body.Balance, true, nil
+		case body.Data != nil && body.Data.Available != nil:
+			return *body.Data.Available, true, nil
+		case body.Data != nil && body.Data.Balance != nil:
+			return *body.Data.Balance, true, nil
+		default:
+			return 0, false, fmt.Errorf("balance field missing in response")
+		}
+	case http.StatusNotFound, http.StatusUnauthorized, http.StatusForbidden:
+		a.quotaMu.Lock()
+		a.legacyUnsupportedAt = time.Now()
+		a.quotaMu.Unlock()
+		return 0, false, nil
 	default:
-		return 0, fmt.Errorf("balance field missing in response")
+		return 0, false, fmt.Errorf("balance endpoint returned HTTP %d", resp.StatusCode)
 	}
+}
+
+func (a *OmniRouteAdapter) adminGet(ctx context.Context, path string) (int, []byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.BaseURL+path, nil)
+	if err != nil {
+		return 0, nil, err
+	}
+	a.setAdminAuth(req)
+	resp, err := a.Client.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return resp.StatusCode, nil, err
+	}
+	return resp.StatusCode, body, nil
+}
+
+func (a *OmniRouteAdapter) nativeQuotaBalance(ctx context.Context, ep domain.ModelEndpoint) (float64, bool, error) {
+	a.quotaMu.Lock()
+	defer a.quotaMu.Unlock()
+	if a.quotaFetchedAt.IsZero() || time.Since(a.quotaFetchedAt) > omniRouteQuotaCacheTTL {
+		if err := a.loadNativeQuotaLocked(ctx); err != nil {
+			return 0, false, err
+		}
+	}
+	if v, ok := a.quotaByModel[quotaModelKey(ep.Provider, ep.ModelID)]; ok {
+		return v, true, nil
+	}
+	if v, ok := a.quotaByProvider[ep.Provider]; ok {
+		return v, true, nil
+	}
+	return 0, false, nil
+}
+
+// loadNativeQuotaLocked refreshes quota data from OmniRoute's native management
+// endpoints. Caller must hold a.quotaMu.
+func (a *OmniRouteAdapter) loadNativeQuotaLocked(ctx context.Context) error {
+	byModel := make(map[string]float64)
+	byProvider := make(map[string]float64)
+	var authErr error
+	reachable := false
+
+	status, body, err := a.adminGet(ctx, "/api/usage/quota")
+	if err != nil {
+		return err
+	}
+	switch status {
+	case http.StatusOK:
+		reachable = true
+		var payload struct {
+			Providers []struct {
+				Provider   string   `json:"provider"`
+				QuotaUsed  *float64 `json:"quotaUsed"`
+				QuotaTotal *float64 `json:"quotaTotal"`
+			} `json:"providers"`
+		}
+		if json.Unmarshal(body, &payload) == nil {
+			for _, p := range payload.Providers {
+				if p.Provider == "" || p.QuotaTotal == nil {
+					continue
+				}
+				used := 0.0
+				if p.QuotaUsed != nil {
+					used = *p.QuotaUsed
+				}
+				remaining := *p.QuotaTotal - used
+				if remaining < 0 {
+					remaining = 0
+				}
+				if cur, ok := byProvider[p.Provider]; !ok || remaining < cur {
+					byProvider[p.Provider] = remaining
+				}
+			}
+		}
+	case http.StatusUnauthorized, http.StatusForbidden:
+		authErr = fmt.Errorf("management credentials rejected by /api/usage/quota (HTTP %d): FR_ADMIN_TOKEN needs an OmniRoute API key with manage/admin scope", status)
+	}
+
+	status, body, err = a.adminGet(ctx, "/api/free-tier/summary")
+	if err != nil {
+		return err
+	}
+	switch status {
+	case http.StatusOK:
+		reachable = true
+		var payload struct {
+			PerModel []struct {
+				Provider      string  `json:"provider"`
+				ModelID       string  `json:"modelId"`
+				MonthlyTokens float64 `json:"monthlyTokens"`
+				CreditTokens  float64 `json:"creditTokens"`
+			} `json:"perModel"`
+		}
+		if json.Unmarshal(body, &payload) == nil {
+			for _, m := range payload.PerModel {
+				total := m.MonthlyTokens + m.CreditTokens
+				if total <= 0 || m.Provider == "" || m.ModelID == "" {
+					continue
+				}
+				byModel[quotaModelKey(m.Provider, m.ModelID)] = total
+			}
+		}
+	case http.StatusUnauthorized, http.StatusForbidden:
+		if authErr == nil {
+			authErr = fmt.Errorf("management credentials rejected by /api/free-tier/summary (HTTP %d): FR_ADMIN_TOKEN needs an OmniRoute API key with manage/admin scope", status)
+		}
+	}
+
+	if authErr != nil {
+		return authErr
+	}
+	if !reachable {
+		return fmt.Errorf("no OmniRoute quota endpoint reachable (/api/usage/quota, /api/free-tier/summary)")
+	}
+	a.quotaByModel = byModel
+	a.quotaByProvider = byProvider
+	a.quotaFetchedAt = time.Now()
+	return nil
+}
+
+func quotaModelKey(provider, modelID string) string {
+	return provider + "\x00" + modelID
 }
 
 func urlQueryEscape(s string) string {
@@ -283,7 +494,11 @@ func (a *OmniRouteAdapter) Complete(ctx context.Context, ep domain.ModelEndpoint
 	for k, v := range req.Headers {
 		httpReq.Header.Set(k, v)
 	}
-	resp, err := a.Client.Do(httpReq)
+	client := a.inferClient
+	if client == nil {
+		client = a.Client
+	}
+	resp, err := client.Do(httpReq)
 	if err != nil {
 		return CompletionResponse{ErrorCode: "unreachable", LatencyMs: time.Since(start).Milliseconds()}, nil
 	}
@@ -315,7 +530,7 @@ func (a *OmniRouteAdapter) Complete(ctx context.Context, ep domain.ModelEndpoint
 		return out, nil
 	}
 	if req.Stream {
-		out.FirstByteSent, out.Content, out.ErrorCode = readSSE(resp.Body)
+		out.FirstByteSent, out.Content, out.ErrorCode = readSSE(resp.Body, req.StreamSink)
 		if out.ErrorCode != "" {
 			return out, nil
 		}
@@ -355,7 +570,7 @@ func (a *OmniRouteAdapter) Complete(ctx context.Context, ep domain.ModelEndpoint
 	return out, nil
 }
 
-func readSSE(r io.Reader) (firstByteBefore bool, content string, errCode string) {
+func readSSE(r io.Reader, sink func(delta string)) (firstByteBefore bool, content string, errCode string) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
 	for sc.Scan() {
@@ -368,7 +583,8 @@ func readSSE(r io.Reader) (firstByteBefore bool, content string, errCode string)
 			var evt struct {
 				Choices []struct {
 					Delta struct {
-						Content string `json:"content"`
+						Content          string `json:"content"`
+						ReasoningContent string `json:"reasoning_content"`
 					} `json:"delta"`
 				} `json:"choices"`
 				Error *struct {
@@ -378,9 +594,18 @@ func readSSE(r io.Reader) (firstByteBefore bool, content string, errCode string)
 			if json.Unmarshal([]byte(chunk), &evt) == nil && evt.Error != nil {
 				return firstByteBefore, content, "midstream"
 			}
-			if len(evt.Choices) > 0 && evt.Choices[0].Delta.Content != "" {
-				content += evt.Choices[0].Delta.Content
-				firstByteBefore = true
+			if len(evt.Choices) > 0 {
+				delta := evt.Choices[0].Delta.Content
+				if delta == "" {
+					delta = evt.Choices[0].Delta.ReasoningContent
+				}
+				if delta != "" {
+					content += delta
+					firstByteBefore = true
+					if sink != nil {
+						sink(delta)
+					}
+				}
 			}
 		}
 	}

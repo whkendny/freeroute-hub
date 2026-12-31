@@ -128,3 +128,99 @@ func TestOmniRouteAdapterAttributionAndSSEMidstream(t *testing.T) {
 		t.Fatalf("expected SSE midstream with first byte sent and actual model attribution, got %+v", mid)
 	}
 }
+
+func TestOmniRouteAdapterMultiSegmentModelID(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/models" {
+			_, _ = w.Write([]byte(`{"data":[{"id":"cfp/zai-org/glm-5.2","owned_by":"cloudflare-playground"},{"id":"deepseek/deepseek-chat","owned_by":"deepseek"}]}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+	a := NewOmniRouteAdapter(srv.URL, "olx_test", "", "", "", 2*time.Second)
+	models, err := a.DiscoverModels(context.Background(), srv.URL, "olx_test")
+	if err != nil || len(models) != 2 {
+		t.Fatalf("expected 2 models, got %+v err=%v", models, err)
+	}
+	multi := models[0]
+	if multi.ID != "cfp/zai-org/glm-5.2" || multi.Provider != "cfp" || multi.ModelID != "zai-org/glm-5.2" {
+		t.Fatalf("expected provider split on first slash, got %+v", multi)
+	}
+	if err := domain.ValidateEndpointID(multi.ID); err != nil {
+		t.Fatalf("multi-segment model id should be valid: %v", err)
+	}
+	for _, bad := range []string{"no-slash", "/model", "provider/", "provider//model"} {
+		if err := domain.ValidateEndpointID(bad); err == nil {
+			t.Fatalf("expected invalid endpoint id %q rejected", bad)
+		}
+	}
+}
+
+func TestOmniRouteAdapterMonitoringHealthAndNativeBalance(t *testing.T) {
+	hits := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits[r.URL.Path]++
+		switch r.URL.Path {
+		case "/v1/models":
+			_, _ = w.Write([]byte(`{"data":[{"id":"cfp/zai-org/glm-5.2"}]}`))
+		case "/api/monitoring/health":
+			if r.Header.Get("Authorization") == "Bearer admin-key" {
+				_, _ = w.Write([]byte(`{"status":"healthy","version":"3.8.56"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"status":"healthy","setupComplete":true}`))
+		case "/api/balance":
+			w.WriteHeader(http.StatusNotFound)
+		case "/api/usage/quota":
+			if r.Header.Get("Authorization") != "Bearer admin-key" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_, _ = w.Write([]byte(`{"providers":[{"provider":"cfp","quotaUsed":2,"quotaTotal":10}]}`))
+		case "/api/free-tier/summary":
+			if r.Header.Get("Authorization") != "Bearer admin-key" {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			_, _ = w.Write([]byte(`{"perModel":[{"provider":"kiro","modelId":"claude-sonnet-4.5","monthlyTokens":25000,"creditTokens":0}]}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	a := NewOmniRouteAdapter(srv.URL, "olx_test", "admin-key", "X-OmniRoute-Admin-Token", "", 2*time.Second)
+	inst := domain.Instance{ID: "i1", BaseURL: srv.URL}
+	res, err := a.Probe(context.Background(), inst)
+	if err != nil || res.ProxyStatus != domain.StatusOnline || res.AdminStatus != domain.StatusOnline || res.Version != "3.8.56" {
+		t.Fatalf("expected monitoring/health dual online with version, got %+v err=%v", res, err)
+	}
+	// provider-level remaining quota from /api/usage/quota
+	bal, err := a.Balance(context.Background(), domain.ModelEndpoint{ID: "cfp/zai-org/glm-5.2", Provider: "cfp", ModelID: "zai-org/glm-5.2"})
+	if err != nil || bal != 8 {
+		t.Fatalf("expected remaining quota 8, got %v err=%v", bal, err)
+	}
+	// model-level free budget from /api/free-tier/summary
+	bal, err = a.Balance(context.Background(), domain.ModelEndpoint{ID: "kiro/claude-sonnet-4.5", Provider: "kiro", ModelID: "claude-sonnet-4.5"})
+	if err != nil || bal != 25000 {
+		t.Fatalf("expected free-tier budget 25000, got %v err=%v", bal, err)
+	}
+	if hits["/api/free-tier/summary"] != 1 || hits["/api/usage/quota"] != 1 {
+		t.Fatalf("expected quota endpoints fetched once (cached), got usage=%d summary=%d", hits["/api/usage/quota"], hits["/api/free-tier/summary"])
+	}
+	unknown := domain.ModelEndpoint{ID: "cu/glm-5.2-high", Provider: "cu", ModelID: "glm-5.2-high"}
+	if _, err := a.Balance(context.Background(), unknown); err == nil {
+		t.Fatalf("expected unverified provider rejected without opt-in")
+	}
+	a.AllowUnverifiedBalance = true
+	if bal, err = a.Balance(context.Background(), unknown); err != nil || bal != 0 {
+		t.Fatalf("expected opt-in free balance 0, got %v err=%v", bal, err)
+	}
+	// minimal monitoring/health payload (no version) means the admin credential lacks manage scope.
+	weak := NewOmniRouteAdapter(srv.URL, "olx_test", "weak-key", "X-OmniRoute-Admin-Token", "", 2*time.Second)
+	partial, err := weak.Probe(context.Background(), inst)
+	if err != nil || partial.AdminStatus != domain.StatusUnauthorized {
+		t.Fatalf("expected admin unauthorized for insufficient scope, got %+v err=%v", partial, err)
+	}
+}

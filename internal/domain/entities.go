@@ -313,9 +313,11 @@ func DeriveSessionKey(header, firstUserMessage string) (key, source string) {
 }
 
 // ValidateEndpointID enforces provider/modelId naming (PRD §3).
+// The modelId segment may itself contain slashes (e.g. OmniRoute's
+// "cfp/zai-org/glm-5.2"), so only the first "/" separates provider from model.
 func ValidateEndpointID(id string) error {
-	parts := strings.Split(id, "/")
-	if len(parts) != 2 || strings.TrimSpace(parts[0]) == "" || strings.TrimSpace(parts[1]) == "" {
+	provider, modelID, ok := strings.Cut(id, "/")
+	if !ok || strings.TrimSpace(provider) == "" || strings.TrimSpace(modelID) == "" || strings.HasPrefix(modelID, "/") {
 		return fmt.Errorf("endpoint id must be provider/modelId, got %q", id)
 	}
 	return nil

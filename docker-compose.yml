@@ -4,7 +4,7 @@ services:
     image: freeroute-hub:latest
     container_name: freeroute-hub
     ports:
-      - "20228:20128"  # 代理网关 /v1（宿主 20228 → 容器 20128）
+      - "20228:20129"  # 代理网关 /v1（与控制面共用监听端口 20129）
       - "20229:20129"  # 控制面 + Web UI（宿主 20229 → 容器 20129）
     environment:
       FR_MODE: sandbox

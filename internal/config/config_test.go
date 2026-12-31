@@ -47,11 +47,12 @@ func TestPublicOmniRouteRequiresAdminToken(t *testing.T) {
 
 func TestInvalidValuesFailFast(t *testing.T) {
 	cases := map[string]string{
-		"FR_MODE":                  "invalid",
-		"FR_PROBE_TIMEOUT":         "-1s",
-		"FR_FALLBACK_MAX_ATTEMPTS": "0",
-		"FR_HEADROOM_THRESHOLD":    "1.5",
-		"FR_BASE_URL":              "ftp://bad",
+		"FR_MODE":                     "invalid",
+		"FR_PROBE_TIMEOUT":            "-1s",
+		"FR_FALLBACK_MAX_ATTEMPTS":    "0",
+		"FR_HEADROOM_THRESHOLD":       "1.5",
+		"FR_BASE_URL":                 "ftp://bad",
+		"FR_ALLOW_UNVERIFIED_BALANCE": "maybe",
 	}
 	for k, v := range cases {
 		t.Run(k, func(t *testing.T) {
