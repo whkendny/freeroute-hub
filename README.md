@@ -8,9 +8,13 @@
 
 **仓库名**：`freeroute-hub` ｜ **产品展示名**：FreeRoute Hub ｜ **基座**：[cheaper-inference/OmniRoute](https://github.com/cheaper-inference/OmniRoute)（MIT）
 
-> 当前状态：**已端到端打通**。Go 控制面（PR-01~10）通过单元/HTTP 集成测试与 `-race` 验证；真实 OmniRoute（Docker `latest-web`）+ WorkBuddy v5.13.2 经 `/v1/responses` 流式对话实测成功，见下方「实测验证」。上方徽章为静态说明徽章，不代表 CI 状态。
+> 当前状态：**已端到端打通**。Go 控制面（PR-01~10）通过单元/HTTP 集成测试与 `-race` 验证；真实 OmniRoute（Docker `latest-web`）+ **WorkBuddy v5.13.2** 与 **DeepSeek Harness v0.4.0-rc.2** 双客户端均经流式对话实测成功，见下方「实测验证」。上方徽章为静态说明徽章，不代表 CI 状态。
 
-## 实测验证（WorkBuddy 端到端已打通）
+> ⚠️ **实验性质声明**：本项目为实验性质，依赖各平台免费模型额度。模型迭代速度快、免费额度随时可能调整或关闭，**效果不稳定**，不建议直接用于生产环境。如果需要稳定可靠的效果，建议使用付费 token（如 OpenAI / Anthropic / DeepSeek 官方 API）。
+
+## 实测验证（双客户端端到端已打通）
+
+### WorkBuddy（OpenAI 兼容 `/v1/responses`）
 
 WorkBuddy 通过 OpenAI 兼容协议直连本网关，成功完成多轮对话与工具调用任务。
 
@@ -23,7 +27,18 @@ WorkBuddy 通过 OpenAI 兼容协议直连本网关，成功完成多轮对话�
 
 ![WorkBuddy 对话成功](assets/screenshots/01-workbuddy-chat-success.png)
 
-> **实测踩坑记录**：WorkBuddy 会携带庞大的 MCP 工具定义列表，Cloudflare Playground（`cfp/*` 模型族）对 prompt 有 **6000 字符硬限制**，直接 502。解法是 combo 改用 `auto/*` 系列（经 OpenRouter 路由，无此限制），降级链 `auto/best-free → auto/best-coding → auto/best-fast`。
+### DeepSeek Harness（OpenAI 兼容 `/v1/chat/completions`）
+
+DSH 经本网关路由，成功完成完整 agentic 任务（读文档 → 搭插件 → 安装启用 → UX 评审，用时 12 分 54 秒）。
+
+| 模型配置 | 任务实测 |
+| --- | --- |
+| ![DSH 模型配置](assets/screenshots/05-dsh-model-config.png) | ![DSH 鼠标跟随插件任务](assets/screenshots/06-dsh-mouse-trail-task-success.png) |
+| OmniRoute 提供商，模型列表含 `auto/best-coding` 等 | 成功创建 `@local/mouse-trail` 插件，`shell.overlay` 中 active |
+
+> **实测踩坑记录**：
+> 1. **cfp/* 6000 字符限制**：WorkBuddy/DSH 携带庞大 MCP 工具定义列表，Cloudflare Playground（`cfp/*`）对 prompt 有 6000 字符硬限制，直接 502。解法：combo 改用 `auto/*` 系列（经 OpenRouter 路由，无此限制）。
+> 2. **auto/* 展开过宽**：`auto/best-free` 展开为 1056 个候选模型，大量 `cursor/*` 账号 404，试满 30 次后返回 503。解法：combo 收敛为已验证可用的具体模型 `kilocode/kilo-auto/free` → `kc/kilo-auto/free`。
 
 ---
 
@@ -69,7 +84,7 @@ flowchart LR
 | --- | --- | --- |
 | WorkBuddy | ✅ **实测通过** v5.13.2 | 经 `/v1/responses` 流式对话打通；主模型与底部「辅助任务模型」都要指向网关；工具负载需走 `auto/*` 而非 `cfp/*` |
 | 开源 Agent | ✅ | 四协议直连，MCP Server 129 工具，39 个 CLI/agent 集成 |
-| DeepSeek Harness (`dsh`) | ✅ core 级 | `omniroute launch deepseek` 一键拉起；需 Node ≥ 24.9.0、上下文 ≥ 98,304；compat 开关必测 |
+| DeepSeek Harness (`dsh`) | ✅ **实测通过** v0.4.0-rc.2 | 经 `/v1/chat/completions` 完成完整 agentic 任务（搭插件 12m54s）；combo 收敛为 `kilocode/kilo-auto/free` |
 | 飞书 aily 企业工作伙伴 | ⚠️ 条件支持 | 接入验证使用非流式请求；需推理 + 函数调用同时生效；要建能力收敛 combo |
 | 豆包工作伙伴 | ⚠️ 待实测 | 接口地址能否填任意公网 URL 尚未确认；每人最多 10 个自定义模型 |
 | A2A | ⚠️ 协议代差 | OmniRoute 为 A2A v0.3 Server 且默认关闭；与 v1.0 的 Agent Card 规范有差异，需垫片或叠加 agentgateway |
@@ -163,7 +178,7 @@ WorkBuddy 侧：设置 → 模型 → 自定义（OpenAI 兼容），Base URL �
 | PR-10 | `GET /api/baseline`、`freeroute-hub baseline` | 样本不足与未核 ToS 显式标注「待验证」 |
 
 **已验证与未验证边界（诚实口径）**：
-- ✅ **已实测**：`go test ./...`、`go test -race ./...`、`go vet ./...`；真实 OmniRoute（Docker `latest-web`）+ WorkBuddy v5.13.2 经 `/v1/responses` 流式对话打通（见上方截图）；网关 `/v1/chat/completions` 与 `/v1/responses` 双协议均验证通过；cfp/* 6000 字符 prompt 限制已定位并通过 combo 路由 auto/* 规避。
+- ✅ **已实测**：`go test ./...`、`go test -race ./...`、`go vet ./...`；真实 OmniRoute（Docker `latest-web`）+ **WorkBuddy v5.13.2** 经 `/v1/responses` 流式对话打通 + **DeepSeek Harness v0.4.0-rc.2** 经 `/v1/chat/completions` 完成完整 agentic 任务（见上方截图）；网关 `/v1/chat/completions` 与 `/v1/responses` 双协议均验证通过；cfp/* 6000 字符 prompt 限制与 auto/* 展开过宽两个坑已定位并修复。
 - ⚠️ **仍待实测**：国内厂商免费额度逐家可用性与 ToS、WorkBuddy `x-session-id` 透传、dsh `x-deepseek-harness-session-id` 映射、飞书/豆包接入、A2A v1.0 垫片。不因本地模拟通过而宣称真实环境通过。
 
 ## 文档导航与命名对齐
@@ -186,6 +201,7 @@ WorkBuddy 侧：设置 → 模型 → 自定义（OpenAI 兼容），Base URL �
 
 ## 合规边界与待实测项
 
+- ⚠️ **实验性质**：本项目为实验性质，依赖各平台免费模型额度。模型迭代快、额度随时可能调整或关闭，**效果不稳定**，不建议直接用于生产。需要稳定效果时建议使用付费 token（OpenAI / Anthropic / DeepSeek 官方 API）。
 - 免费层无 SLA，头部模型日额度耗尽后整体能力会降级；各上游免费层 ToS 仍需逐家核对，项目内 `tos: avoid` 渠道不得纳入路由链。
 - 「无缝」仅指首字节前无感切换；长任务仍依赖客户端回传完整对话历史，`context-relay` 摘要是兜底而非完整记忆。
 - 无合规跨境网络时，稳定可跑的主要是国内可直连厂商 + 本地 Ollama 兜底；海外实例需独立分区部署。
